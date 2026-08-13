@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from .evidence import TIER_RANK
 from .remediation import METRIC_FIELDS, PRIORITY_RANK, build_workstreams, format_slack_followup
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 ACTIVE_WORKSTREAM_STATUSES = {"open", "acknowledged", "in_progress", "pending_validation", "snoozed"}
 
 # Rocketlane-independent notification vocabulary. Crossing rows are the durable
@@ -75,7 +75,7 @@ class RemediationStore:
         connection = self._connect()
         try:
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version not in {0, 1, 2, 3, 4, 5, SCHEMA_VERSION}:
+            if version not in {0, 1, 2, 3, 4, 5, 6, SCHEMA_VERSION}:
                 raise QueueError(f"Unsupported remediation database schema version {version}.")
             if version == 1:
                 # The workstream planner intentionally starts clean: v1 cases had no
@@ -261,10 +261,10 @@ class RemediationStore:
                 "slack_message_sha256", "execution_plan_json", "execution_path_id",
                 "execution_prepared_at", "mcp_request_copied_at",
             ):
-                if version in {2, 4, 5, SCHEMA_VERSION} and column not in workstream_columns:
+                if version in {2, 4, 5, 6, SCHEMA_VERSION} and column not in workstream_columns:
                     connection.execute(f"ALTER TABLE workstreams ADD COLUMN {column} TEXT")
             instance_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(instances)").fetchall()}
-            if version in {2, 4, 5, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
+            if version in {2, 4, 5, 6, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
                 connection.execute("ALTER TABLE instances ADD COLUMN last_governed_tier TEXT")
             connection.executescript(
                 """
@@ -454,7 +454,34 @@ class RemediationStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_notification_events_scope
                     ON notification_events(scope_id, portfolio_id, created_at);
-                PRAGMA user_version = 6;
+                -- Plan suggestions proposed by Glean Pi from a planning brief.
+                -- brief_digest binds a suggestion to the hours it answered, so a
+                -- plan built against last week's data reads as stale instead of
+                -- quietly wrong. Nothing here is ever sent or written to a source.
+                CREATE TABLE IF NOT EXISTS planning_suggestions (
+                    id TEXT PRIMARY KEY,
+                    scope_id TEXT NOT NULL,
+                    portfolio_id TEXT NOT NULL,
+                    brief_digest TEXT NOT NULL,
+                    brief_as_of TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    account_name TEXT NOT NULL,
+                    package_id TEXT NOT NULL,
+                    hours REAL NOT NULL,
+                    scheduled_for TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+                    citations_json TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    decided_at TEXT,
+                    decided_by TEXT,
+                    version INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE INDEX IF NOT EXISTS idx_planning_suggestions_scope
+                    ON planning_suggestions(scope_id, portfolio_id, status, scheduled_for);
+                PRAGMA user_version = 7;
                 """
             )
             connection.commit()
@@ -1161,7 +1188,7 @@ class RemediationStore:
     #: Only these keys are stored, and only these values. A layout preference is
     #: cosmetic, so it must never become a channel for arbitrary persisted content.
     LAYOUT_SLOTS = {
-        "sections": {"attention", "accounts", "overview", "quality"},
+        "sections": {"attention", "projection", "accounts", "overview", "quality"},
         "hero": {"remaining", "overage", "expired"},
         "overview_panels": {"risk", "weekly"},
     }
@@ -1194,7 +1221,7 @@ class RemediationStore:
     @classmethod
     def _canonical_layout(cls) -> Dict[str, List[str]]:
         return {
-            "sections": ["attention", "accounts", "overview", "quality"],
+            "sections": ["attention", "projection", "accounts", "overview", "quality"],
             "hero": ["remaining", "overage", "expired"],
             "overview_panels": ["risk", "weekly"],
         }
@@ -1252,6 +1279,154 @@ class RemediationStore:
         finally:
             connection.close()
         return {"layout": self.normalize_layout(None), "customized": False, "updated_at": None}
+
+    # ---------- Plan suggestions ----------
+
+    PLANNING_STATUSES = ("proposed", "accepted", "dismissed")
+
+    def replace_planning_suggestions(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        brief_digest: str,
+        brief_as_of: str,
+        sessions: Sequence[Mapping[str, Any]],
+        source: str,
+    ) -> Dict[str, Any]:
+        """Replace the undecided proposals for this scope with a new plan.
+
+        Only ``proposed`` rows are cleared. An accepted or dismissed session is a
+        decision the operator already made, and a fresh planning run must not
+        silently revoke it — nor re-ask it, so a session identical to one already
+        decided is skipped rather than re-proposed.
+
+        Row IDs carry a per-run token. Deriving them from the brief digest alone
+        collided with retained decisions the moment the same brief was planned
+        twice, which failed the whole batch.
+        """
+        now = _utc_now()
+        run = sha256(f"{brief_digest}|{now}".encode("utf-8")).hexdigest()[:6]
+        connection = self._connect()
+        stored = 0
+        skipped = 0
+        try:
+            with connection:
+                decided = {
+                    (
+                        str(row["account_id"]), str(row["package_id"]),
+                        round(float(row["hours"] or 0), 2), str(row["scheduled_for"]), str(row["summary"]),
+                    )
+                    for row in connection.execute(
+                        """
+                        SELECT account_id, package_id, hours, scheduled_for, summary
+                        FROM planning_suggestions
+                        WHERE scope_id=? AND portfolio_id=? AND status<>'proposed'
+                        """,
+                        (str(scope_id), str(portfolio_id)),
+                    ).fetchall()
+                }
+                connection.execute(
+                    "DELETE FROM planning_suggestions WHERE scope_id=? AND portfolio_id=? AND status='proposed'",
+                    (str(scope_id), str(portfolio_id)),
+                )
+                for index, session in enumerate(sessions):
+                    key = (
+                        str(session.get("account_id") or ""),
+                        str(session.get("package_id") or ""),
+                        round(float(session.get("hours") or 0), 2),
+                        str(session.get("scheduled_for") or ""),
+                        str(session.get("summary") or ""),
+                    )
+                    if key in decided:
+                        skipped += 1
+                        continue
+                    connection.execute(
+                        """
+                        INSERT INTO planning_suggestions (
+                            id, scope_id, portfolio_id, brief_digest, brief_as_of, account_id,
+                            account_name, package_id, hours, scheduled_for, summary, rationale,
+                            citations_json, source, status, created_at
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'proposed',?)
+                        """,
+                        (
+                            f"plan-{brief_digest[:8]}-{run}-{index:03d}",
+                            str(scope_id),
+                            str(portfolio_id),
+                            str(brief_digest),
+                            str(brief_as_of),
+                            str(session.get("account_id") or ""),
+                            str(session.get("account_name") or ""),
+                            str(session.get("package_id") or ""),
+                            float(session.get("hours") or 0),
+                            str(session.get("scheduled_for") or ""),
+                            str(session.get("summary") or ""),
+                            str(session.get("rationale") or ""),
+                            json.dumps(list(session.get("citations") or [])),
+                            str(source),
+                            now,
+                        ),
+                    )
+                    stored += 1
+        finally:
+            connection.close()
+        return {
+            "stored": stored,
+            "skipped_already_decided": skipped,
+            "brief_digest": str(brief_digest),
+        }
+
+    def planning_suggestions(self, *, scope_id: str, portfolio_id: str) -> List[Dict[str, Any]]:
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT * FROM planning_suggestions
+                WHERE scope_id=? AND portfolio_id=?
+                ORDER BY scheduled_for, account_name, id
+                """,
+                (str(scope_id), str(portfolio_id)),
+            ).fetchall()
+        finally:
+            connection.close()
+        results: List[Dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["citations"] = json.loads(item.pop("citations_json") or "[]")
+            except (TypeError, ValueError):
+                item["citations"] = []
+            results.append(item)
+        return results
+
+    def decide_planning_suggestion(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        suggestion_id: str,
+        status: str,
+        actor: str,
+    ) -> Dict[str, Any]:
+        if status not in self.PLANNING_STATUSES:
+            raise QueueValidationError(f"Unknown plan status {status!r}.")
+        now = _utc_now()
+        connection = self._connect()
+        try:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    UPDATE planning_suggestions
+                    SET status=?, decided_at=?, decided_by=?, version=version+1
+                    WHERE id=? AND scope_id=? AND portfolio_id=?
+                    """,
+                    (status, now, str(actor), str(suggestion_id), str(scope_id), str(portfolio_id)),
+                )
+                if not cursor.rowcount:
+                    raise QueueValidationError(f"No plan suggestion {suggestion_id!r} in this scope.")
+        finally:
+            connection.close()
+        return {"id": str(suggestion_id), "status": status, "decided_at": now}
 
     def exclude_time_entries(
         self,

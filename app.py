@@ -9,6 +9,7 @@ import mimetypes
 import re
 import secrets
 import socket
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
@@ -19,6 +20,25 @@ from hours_recon.remediation_store import QueueConflict, QueueError, QueueValida
 from hours_recon.service import ReconciliationService
 
 STATIC_ROOT = ROOT / "static"
+
+#: Anything a scenario slider can send that is not a plausible weekly workload.
+#: Rejected rather than clamped, so a typo does not silently become a plan.
+MAX_SCENARIO_WEEKLY_HOURS = 168.0
+
+
+def _optional_hours(value: Any) -> Any:
+    if value in (None, ""):
+        return None
+    hours = float(value)
+    if hours < 0 or hours > MAX_SCENARIO_WEEKLY_HOURS:
+        raise ValueError(f"weekly_hours must be between 0 and {MAX_SCENARIO_WEEKLY_HOURS:g}.")
+    return hours
+
+
+def _optional_iso_date(value: Any) -> Any:
+    if value in (None, ""):
+        return None
+    return date.fromisoformat(str(value)[:10])
 
 
 class HoursReconHandler(BaseHTTPRequestHandler):
@@ -56,6 +76,56 @@ class HoursReconHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/status":
             self._json(200, self.service.status())
+            return
+        if path == "/api/projection/scenario":
+            # A pure computation over the report already served by /api/data:
+            # no writes, no source calls, so it stays a GET with no action token.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.projection_scenario(
+                    account_id=str((query.get("account_id") or [""])[0]),
+                    window=str((query.get("window") or ["8w"])[0]),
+                    weekly_hours=_optional_hours((query.get("weekly_hours") or [None])[0]),
+                    target_date=_optional_iso_date((query.get("target_date") or [None])[0]),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
+        if path == "/api/projection/portfolio":
+            # Pooled plan across every account; same read-only computation as
+            # /api/projection/scenario, one shared weekly capacity.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.projection_portfolio(
+                    window=str((query.get("window") or ["8w"])[0]),
+                    weekly_hours=_optional_hours((query.get("weekly_hours") or [None])[0]),
+                    target_date=_optional_iso_date((query.get("target_date") or [None])[0]),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
+        if path == "/api/catalog":
+            # What the remaining hours are supposed to buy, per account and pooled.
+            # Read-only: it reports gaps against the published Adoption OS shape.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.catalog_view(
+                    account_id=str((query.get("account_id") or [""])[0]),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
+        if path == "/api/planning/brief":
+            # Deterministic facts only. Reading the brief cannot change anything,
+            # so it needs no action token; proposing a plan back does.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.planning_brief(
+                    window=str((query.get("window") or ["8w"])[0]),
+                    weekly_hours=_optional_hours((query.get("weekly_hours") or [None])[0]),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
             return
         if path == "/api/remediation/source/outbox":
             if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
@@ -163,6 +233,47 @@ class HoursReconHandler(BaseHTTPRequestHandler):
                 })
             return
         source_queue_match = re.fullmatch(r"/api/remediation/workstreams/(hrw2_[a-f0-9]{64})/source/queue", path)
+        if path == "/api/planning/suggestions":
+            # Model-authored input crossing into the local process. It is
+            # token-guarded, size-capped, and validated against a freshly rebuilt
+            # brief before a single row is stored.
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            try:
+                body = self._read_json_body(131072)
+                sessions = body.get("sessions")
+                if not isinstance(sessions, list):
+                    raise QueueValidationError("sessions must be a list.")
+                if len(sessions) > 200:
+                    raise QueueValidationError("sessions must contain at most 200 entries.")
+                self._json(200, self.service.record_planning_suggestions(
+                    brief_digest=str(body.get("brief_digest") or ""),
+                    sessions=sessions,
+                    source=str(body.get("source") or "glean_pi"),
+                    window=str(body.get("window") or "8w"),
+                    weekly_hours=_optional_hours(body.get("weekly_hours")),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            except QueueError as exc:
+                self._json(503, {"error": str(exc)})
+            return
+        plan_decision_match = re.fullmatch(r"/api/planning/suggestions/([A-Za-z0-9\-]{1,64})/(accept|dismiss)", path)
+        if plan_decision_match:
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            try:
+                self._json(200, self.service.decide_plan_suggestion(
+                    suggestion_id=plan_decision_match.group(1),
+                    status="accepted" if plan_decision_match.group(2) == "accept" else "dismissed",
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            except QueueError as exc:
+                self._json(503, {"error": str(exc)})
+            return
         source_outbox_match = re.fullmatch(r"/api/remediation/source/outbox/(hsa1_[a-f0-9]{64})/(claim|completed|uncertain|retry)", path)
         slack_queue_match = re.fullmatch(r"/api/remediation/workstreams/(hrw2_[a-f0-9]{64})/slack/queue", path)
         outbox_match = re.fullmatch(r"/api/remediation/slack/outbox/(hro1_[a-f0-9]{64})/(claim|sent|uncertain|retry)", path)

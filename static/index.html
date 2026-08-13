@@ -67,6 +67,10 @@
       }
     }
     * { box-sizing: border-box; }
+    /* A layout `display` on a container beats the UA stylesheet's [hidden] rule,
+       so any panel using grid/flex would stay visible when hidden. Make the
+       attribute authoritative instead of chasing it per component. */
+    [hidden] { display: none !important; }
     body { margin: 0; background: var(--artifact-bg); color: var(--artifact-text); font-family: var(--artifact-font); font-size: 14px; line-height: 1.45; }
     button, input, select, textarea { font: inherit; }
     button, input, select, textarea, [tabindex] { outline: none; }
@@ -155,6 +159,107 @@
     .attention-headline { font-weight: 680; }
     .attention-account { color: var(--artifact-muted); font-size: 12px; }
     .attention-action { color: var(--artifact-muted); font-size: 13px; }
+
+    /* Burn-down planner */
+    .projection-panel { overflow: hidden; }
+    .projection-controls { display: grid; grid-template-columns: minmax(220px, 1.5fr) repeat(3, minmax(140px, .7fr)); gap: var(--artifact-space-3); padding: var(--artifact-space-4); border-bottom: 1px solid var(--artifact-border); background: var(--artifact-surface-subtle); }
+    .projection-body { display: grid; gap: var(--artifact-space-4); padding: var(--artifact-space-4); }
+    .projection-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--artifact-space-3); }
+    .projection-stat { min-width: 0; padding: 13px 14px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface); }
+    .projection-stat span { display: block; color: var(--artifact-muted); font-size: 11px; font-weight: 680; letter-spacing: .04em; text-transform: uppercase; }
+    .projection-stat strong { display: block; margin-top: 3px; font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
+    .projection-stat.danger strong { color: var(--artifact-danger); }
+    .projection-headline { padding: 11px 13px; border-radius: 8px; color: var(--artifact-info); background: var(--artifact-info-soft); font-weight: 650; }
+    .projection-headline.on_pace { color: var(--artifact-healthy); background: var(--artifact-healthy-soft); }
+    .projection-headline.behind, .projection-headline.unreachable { color: var(--artifact-danger); background: var(--artifact-danger-soft); }
+    .projection-headline.no_signal { color: var(--artifact-warning); background: var(--artifact-warning-soft); }
+    .projection-visual { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, .8fr); gap: var(--artifact-space-4); align-items: stretch; }
+    .projection-chart-shell { min-width: 0; padding: 12px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; }
+    .projection-chart { display: block; width: 100%; min-height: 230px; overflow: visible; }
+    .projection-chart .grid { stroke: var(--artifact-border-soft); stroke-width: 1; }
+    .projection-chart .axis-label { fill: var(--artifact-muted); font: 11px var(--artifact-font); }
+    .projection-chart .deadline { stroke: var(--artifact-faint); stroke-width: 1; stroke-dasharray: 4 4; }
+    .projection-chart .scenario-line { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .projection-chart .status_quo { stroke: var(--artifact-info); }
+    .projection-chart .land_at_zero { stroke: var(--artifact-accent); }
+    .projection-chart .capacity { stroke: var(--artifact-warning); }
+    .projection-chart .hit_target_date { stroke: var(--artifact-medium); stroke-dasharray: 7 4; }
+    .projection-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; color: var(--artifact-muted); font-size: 12px; }
+    .projection-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .projection-legend i { width: 18px; height: 3px; border-radius: 2px; background: var(--artifact-info); }
+    .projection-legend i.land_at_zero { background: var(--artifact-accent); }
+    .projection-legend i.capacity { background: var(--artifact-warning); }
+    .projection-legend i.hit_target_date { background: var(--artifact-medium); }
+    .scenario-list { display: grid; gap: var(--artifact-space-2); align-content: start; }
+    .scenario-card { padding: 11px 12px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface); }
+    .scenario-card.loss { border-color: color-mix(in srgb, var(--artifact-danger) 35%, var(--artifact-border)); }
+    .scenario-card-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .scenario-card-head strong:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .scenario-card p { margin-top: 3px; color: var(--artifact-muted); font-size: 12px; }
+    .scenario-outcome { display: block; margin-top: 7px; color: var(--artifact-healthy); font-size: 12px; font-weight: 680; }
+    .scenario-card.loss .scenario-outcome { color: var(--artifact-danger); }
+    .projection-packages { display: flex; gap: 8px; flex-wrap: wrap; }
+    .package-deadline { padding: 6px 9px; border: 1px solid var(--artifact-border-soft); border-radius: 999px; color: var(--artifact-muted); font-size: 11px; }
+    .package-deadline strong { color: var(--artifact-text); }
+    .projection-loading { opacity: .58; }
+
+    /* Portfolio plan */
+    .projection-modes { display: inline-flex; padding: 3px; gap: 3px; border: 1px solid var(--artifact-border); border-radius: 999px; background: var(--artifact-surface); }
+    .projection-modes button { min-height: 28px; padding: 3px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--artifact-muted); font-size: 12px; font-weight: 650; }
+    .projection-modes button[aria-pressed="true"] { color: #fff; background: #0b6b62; }
+    @media (prefers-color-scheme: dark) { .projection-modes button[aria-pressed="true"] { color: #10201d; background: var(--artifact-accent); } }
+    .projection-callout { display: grid; gap: 3px; padding: 11px 13px; border: 1px dashed color-mix(in srgb, var(--artifact-accent) 45%, var(--artifact-border)); border-radius: 8px; background: var(--artifact-accent-soft); }
+    .projection-callout strong { color: var(--artifact-text); }
+    .projection-callout span { color: var(--artifact-muted); font-size: 12px; }
+    .plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--artifact-space-4); }
+    .plan-block { min-width: 0; border: 1px solid var(--artifact-border-soft); border-radius: 8px; overflow: hidden; }
+    .plan-block-head { padding: 9px 12px; border-bottom: 1px solid var(--artifact-border-soft); background: var(--artifact-surface-subtle); }
+    .plan-block-head strong { font-size: 13px; }
+    .plan-block-head span { display: block; color: var(--artifact-muted); font-size: 11px; }
+    .plan-block table { font-size: 12px; }
+    .plan-block th, .plan-block td { padding: 7px 12px; }
+    .plan-block tbody tr.contested td:first-child::after { content: ' shared'; color: var(--artifact-warning); font-size: 10px; font-weight: 700; }
+    .triage-state { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 680; }
+    .triage-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .triage-state.fully_served { color: var(--artifact-healthy); }
+    .triage-state.partly_served { color: var(--artifact-warning); }
+    .triage-state.starved { color: var(--artifact-danger); }
+    .drill-button { border: 0; padding: 0; background: none; color: var(--artifact-accent); font: inherit; font-size: 12px; font-weight: 650; text-align: left; }
+    .drill-button:hover { text-decoration: underline; }
+
+    /* Suggested plan */
+    .plan-suggestions { display: grid; gap: var(--artifact-space-2); }
+    .plan-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--artifact-space-3); align-items: start; padding: 12px 13px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface); }
+    .plan-card.accepted { border-color: color-mix(in srgb, var(--artifact-healthy) 40%, var(--artifact-border)); background: var(--artifact-healthy-soft); }
+    .plan-card.dismissed { opacity: .55; }
+    .plan-card.stale { border-style: dashed; border-color: color-mix(in srgb, var(--artifact-warning) 45%, var(--artifact-border)); }
+    .plan-card-main { min-width: 0; display: grid; gap: 3px; }
+    .plan-card-main strong { font-size: 13px; }
+    .plan-when { display: flex; gap: 10px; flex-wrap: wrap; color: var(--artifact-muted); font-size: 12px; }
+    .plan-rationale { color: var(--artifact-muted); font-size: 12px; }
+    .plan-cites { display: flex; gap: 8px; flex-wrap: wrap; }
+    .plan-cites a { color: var(--artifact-accent); font-size: 11px; }
+    .plan-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .plan-total { display: flex; gap: 16px; flex-wrap: wrap; padding: 10px 13px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface-subtle); color: var(--artifact-muted); font-size: 12px; }
+    .plan-total strong { color: var(--artifact-text); }
+
+    /* Adoption OS catalog */
+    .catalog-note { color: var(--artifact-muted); font-size: 12px; }
+    .catalog-bars { display: grid; gap: 7px; }
+    .catalog-row { display: grid; grid-template-columns: minmax(150px, 1.4fr) minmax(0, 3fr) auto; gap: 12px; align-items: center; font-size: 12px; }
+    .catalog-row.off-template { opacity: .8; }
+    .catalog-phase { color: var(--artifact-text); }
+    .catalog-track { position: relative; height: 16px; border-radius: 4px; background: var(--artifact-surface-subtle); border: 1px solid var(--artifact-border-soft); overflow: hidden; }
+    .catalog-done { position: absolute; inset: 0 auto 0 0; background: var(--artifact-accent); }
+    .catalog-over { position: absolute; inset: 0 auto 0 0; background: var(--artifact-warning); }
+    .catalog-figs { color: var(--artifact-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .catalog-figs strong { color: var(--artifact-text); }
+    .catalog-menu { display: grid; gap: var(--artifact-space-2); }
+    .catalog-card { padding: 11px 13px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface); }
+    .catalog-card-head { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+    .catalog-card-head strong { font-size: 13px; }
+    .catalog-card ul { margin: 6px 0 0; padding-left: 18px; color: var(--artifact-muted); font-size: 12px; }
+    .catalog-card li { margin: 1px 0; }
 
     /* Controls + table */
     .controls { display: grid; grid-template-columns: minmax(200px, 1fr) 170px 180px auto; gap: var(--artifact-space-3); padding: var(--artifact-space-4); border-bottom: 1px solid var(--artifact-border); }
@@ -514,6 +619,9 @@
       .hero { grid-template-columns: 1fr; }
       .overview-grid { grid-template-columns: 1fr; }
       .controls { grid-template-columns: 1fr 1fr; }
+      .projection-controls { grid-template-columns: 1fr 1fr; }
+      .projection-visual { grid-template-columns: 1fr; }
+      .plan-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 680px) {
       .shell { padding: var(--artifact-space-4); }
@@ -521,6 +629,8 @@
       .actions { justify-content: flex-start; }
       .hero-stats { grid-template-columns: 1fr; }
       .controls { grid-template-columns: 1fr; }
+      .projection-controls, .projection-summary { grid-template-columns: 1fr; }
+      .projection-chart { min-height: 190px; }
       .checkbox { align-items: center; padding: 0; }
       .attention-item { grid-template-columns: 8px 1fr; }
       .attention-action, .attention-item .button { grid-column: 2 / -1; }
@@ -581,6 +691,73 @@
         <p class="source-note" id="attentionCount"></p>
       </div>
       <div class="panel"><div class="attention-list" id="attentionList"></div></div>
+    </section>
+
+    <section class="section" id="projectionSection" data-slot="projection" data-layout-group="sections">
+      <div class="section-title">
+        <div><h2>Burn-down planner</h2><p>Plan the whole portfolio against one shared week, then drill into a single client</p></div>
+        <div class="projection-modes" role="group" aria-label="Planner scope">
+          <button type="button" id="projectionModePortfolio" data-action="projection-mode" data-projection-mode="portfolio" aria-pressed="true">Portfolio</button>
+          <button type="button" id="projectionModeClient" data-action="projection-mode" data-projection-mode="client" aria-pressed="false">Single client</button>
+        </div>
+        <p class="source-note" id="projectionAsOf"></p>
+      </div>
+      <div class="panel projection-panel">
+        <div class="projection-controls">
+          <div class="field" id="projectionClientField"><label for="projectionAccount">Client</label><select id="projectionAccount"></select></div>
+          <div class="field"><label for="projectionWindow">Current pace</label><select id="projectionWindow"><option value="4w">Last 4 weeks</option><option value="8w" selected>Last 8 weeks</option><option value="13w">Last 13 weeks</option></select></div>
+          <div class="field"><label for="projectionWeeklyHours">Weekly capacity</label><input id="projectionWeeklyHours" type="number" min="0" max="168" step="0.5" inputmode="decimal" placeholder="Try a rate"></div>
+          <div class="field"><label for="projectionTargetDate">Finish by</label><input id="projectionTargetDate" type="date"></div>
+        </div>
+        <div class="projection-body" id="projectionBody">
+          <div class="projection-summary" id="projectionSummary"></div>
+          <p class="projection-headline" id="projectionHeadline"></p>
+          <div class="projection-callout" id="projectionReallocation" hidden></div>
+          <div class="projection-visual">
+            <div class="projection-chart-shell">
+              <svg class="projection-chart" id="projectionChart" viewBox="0 0 760 250" role="img" aria-labelledby="projectionChartTitle projectionChartDescription"></svg>
+              <div class="projection-legend" id="projectionLegend"></div>
+            </div>
+            <div class="scenario-list" id="projectionScenarios"></div>
+          </div>
+          <div class="projection-packages" id="projectionPackages"></div>
+          <div class="plan-grid" id="projectionPlanGrid" hidden>
+            <div class="plan-block">
+              <div class="plan-block-head"><strong>Deadline cliffs</strong><span>Hours by the date they expire, and the pace each cliff demands</span></div>
+              <div class="table-wrap"><table><thead><tr><th scope="col">Expires</th><th scope="col" class="number">Hours</th><th scope="col" class="number">Cumulative</th><th scope="col" class="number">Needs</th></tr></thead><tbody id="projectionCliffs"></tbody></table></div>
+            </div>
+            <div class="plan-block">
+              <div class="plan-block-head"><strong>Who gets served</strong><span id="projectionTriageBasis"></span></div>
+              <div class="table-wrap"><table><thead><tr><th scope="col">Client</th><th scope="col" class="number">Lands</th><th scope="col" class="number">Lost</th><th scope="col">Outcome</th></tr></thead><tbody id="projectionTriage"></tbody></table></div>
+            </div>
+          </div>
+        </div>
+        <div class="empty" id="projectionEmpty" hidden><strong>No remaining hours to plan.</strong>Every package is spent or already expired.</div>
+      </div>
+
+      <div class="panel projection-panel" id="catalogPanel" style="margin-top: var(--artifact-space-4);" hidden>
+        <div class="panel-head">
+          <div><h2>What these hours can buy</h2><p class="source-note" id="catalogNote"></p></div>
+          <span class="pill" id="catalogTemplate"></span>
+        </div>
+        <div class="panel-body">
+          <p class="catalog-note" id="catalogHeadline"></p>
+          <div class="catalog-bars" id="catalogBars" style="margin-top: var(--artifact-space-3);"></div>
+          <div class="catalog-menu" id="catalogMenu" style="margin-top: var(--artifact-space-4);"></div>
+          <p class="catalog-note" id="catalogCaveat" style="margin-top: var(--artifact-space-3);"></p>
+        </div>
+      </div>
+
+      <div class="panel projection-panel" id="planSuggestionsPanel" style="margin-top: var(--artifact-space-4);" hidden>
+        <div class="panel-head">
+          <div><h2>Suggested plan</h2><p class="source-note" id="planSuggestionsNote"></p></div>
+          <span class="pill" id="planSuggestionsCount">0</span>
+        </div>
+        <div class="panel-body">
+          <div class="plan-total" id="planSuggestionsTotals"></div>
+          <div class="plan-suggestions" id="planSuggestionsList" style="margin-top: var(--artifact-space-3);"></div>
+        </div>
+      </div>
     </section>
 
     <section class="section" data-slot="accounts" data-layout-group="sections">
@@ -712,11 +889,13 @@
       lastFocus: null,
       arranging: false,
       dragging: null,
+      projection: { mode: 'portfolio', accountId: null, window: '8w', weeklyHours: '', targetDate: '', custom: null, portfolio: null, request: 0, timer: null },
       filters: { search: '', risk: 'all', weeklyOnly: false, sort: 'risk' },
     };
     const riskOrder = { overage: 0, expired: 1, critical: 2, high: 3, medium: 4, healthy: 5, exhausted: 6, none: 7 };
     const $ = selector => document.querySelector(selector);
     const fmt = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(Number(value || 0));
+    const fmtRate = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value || 0));
     const fmtDate = value => value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`)) : '—';
     const fmtShortDate = value => value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`)) : '—';
     // Detail tables span several years. Dropping the year makes a correctly
@@ -822,6 +1001,8 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Refresh failed (${response.status})`);
         state.data = result;
+        state.projection.custom = null;
+        state.projection.portfolio = null;
         render();
         announce('Data refreshed.');
       } catch (error) {
@@ -853,6 +1034,9 @@
       renderFreshnessBanner(freshness);
       renderHero(metrics, freshness);
       renderAttention();
+      renderProjection();
+      renderCatalog();
+      renderPlanSuggestions();
       renderAccounts();
       renderRiskBars();
       renderWeekly(metrics, freshness);
@@ -941,6 +1125,405 @@
             <button class="button tiny secondary" type="button" data-action="select-account" data-account-id="${escapeHtml(item.account_id)}">Open</button>`;
         },
       });
+    }
+
+    /* ---------- Burn-down planner ---------- */
+    function projectionAccounts() {
+      return (state.data.accounts || []).filter(account => Number(account.projection?.package_count || 0) > 0);
+    }
+
+    function renderProjection() {
+      const accounts = projectionAccounts();
+      const section = $('#projectionSection');
+      const body = $('#projectionBody');
+      const empty = $('#projectionEmpty');
+      $('#projectionAsOf').textContent = state.data.projection?.as_of ? `Projection from ${fmtDate(state.data.projection.as_of)}` : '';
+      const portfolioMode = state.projection.mode === 'portfolio';
+      $('#projectionModePortfolio').setAttribute('aria-pressed', String(portfolioMode));
+      $('#projectionModeClient').setAttribute('aria-pressed', String(!portfolioMode));
+      $('#projectionClientField').hidden = portfolioMode;
+      if (!accounts.length) {
+        section.hidden = false;
+        body.hidden = true;
+        empty.hidden = false;
+        $('#projectionAccount').replaceChildren();
+        return;
+      }
+      body.hidden = false;
+      empty.hidden = true;
+
+      const preferred = state.data.projection?.accounts_behind?.[0]?.account_id;
+      if (!accounts.some(account => String(account.id) === String(state.projection.accountId))) {
+        state.projection.accountId = String(
+          accounts.find(account => String(account.id) === String(preferred))?.id || accounts[0].id
+        );
+        state.projection.custom = null;
+      }
+      const select = $('#projectionAccount');
+      select.innerHTML = accounts
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(account => `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name)} · ${fmt(account.projection.burnable_hours)}h</option>`)
+        .join('');
+      select.value = state.projection.accountId;
+      $('#projectionWindow').value = state.projection.window;
+      $('#projectionWeeklyHours').value = state.projection.weeklyHours;
+      $('#projectionTargetDate').value = state.projection.targetDate;
+      $('#projectionTargetDate').min = state.data.projection?.as_of || '';
+
+      if (portfolioMode) {
+        const portfolio = state.projection.portfolio?.portfolio || state.data.projection?.portfolio;
+        if (portfolio) renderProjectionResults('Portfolio', portfolio, true);
+        return;
+      }
+      const account = accounts.find(item => String(item.id) === String(state.projection.accountId));
+      const custom = state.projection.custom;
+      const projection = custom && String(custom.account_id) === String(account.id)
+        ? custom.projection
+        : account.projection;
+      renderProjectionResults(account.name, projection, false);
+    }
+
+    function renderProjectionResults(title, projection, portfolioMode) {
+      const statusQuo = (projection.scenarios || []).find(item => item.id === 'status_quo');
+      const projectedLoss = Number(statusQuo?.expiring_unused_hours || 0);
+      const observed = projection.observed_weekly_hours;
+      const required = projection.required_weekly_hours;
+      const stats = [
+        { label: 'Hours to place', value: `${fmt(projection.burnable_hours)}h` },
+        { label: portfolioMode ? 'Needed each week · shared' : 'Needed each week', value: required === null ? '—' : `${fmtRate(required)}h` },
+        { label: `Current pace · ${projection.observed_window}`, value: observed === null || (portfolioMode && !projection.accounts_with_pace) ? 'No signal' : `${fmtRate(observed)}h` },
+        { label: 'Expires at current pace', value: statusQuo ? `${fmt(projectedLoss)}h` : 'Unknown', danger: projectedLoss > 0 },
+      ];
+      $('#projectionSummary').innerHTML = stats.map(item =>
+        `<div class="projection-stat ${item.danger ? 'danger' : ''}"><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.value)}</strong></div>`
+      ).join('');
+      const headline = $('#projectionHeadline');
+      headline.className = `projection-headline ${projection.verdict || ''}`;
+      headline.textContent = portfolioMode ? projection.headline : `${title}: ${projection.headline || 'No projection available.'}`;
+
+      // Portfolio-only blocks
+      const reallocation = $('#projectionReallocation');
+      const planGrid = $('#projectionPlanGrid');
+      $('#projectionPackages').hidden = portfolioMode;
+      planGrid.hidden = !portfolioMode;
+      reallocation.hidden = !portfolioMode;
+      if (portfolioMode) {
+        renderPortfolioBlocks(projection);
+      } else {
+        $('#projectionPackages').innerHTML = (projection.packages || []).map(item =>
+          `<span class="package-deadline"><strong>${fmt(item.remaining_hours)}h</strong> by ${escapeHtml(fmtDate(item.expiration_date))}${item.starts_later ? ` · opens ${escapeHtml(fmtDate(item.close_date))}` : ''}</span>`
+        ).join('');
+      }
+
+      $('#projectionScenarios').innerHTML = (projection.scenarios || []).map(scenario => {
+        const lost = Number(scenario.expiring_unused_hours || 0);
+        const unburned = Number(scenario.unburned_hours || 0);
+        const outcome = lost > 0
+          ? `${fmt(lost)}h expires unused${scenario.first_loss ? ` on ${fmtDate(scenario.first_loss.expiration_date)}` : ''}`
+          : unburned > 0
+            ? `${fmt(unburned)}h remains after ${fmtDate(scenario.horizon_end)}`
+            : 'Every available hour lands';
+        return `<article class="scenario-card ${lost > 0 ? 'loss' : ''}">
+          <div class="scenario-card-head"><strong>${escapeHtml(scenario.name)}</strong><strong>${fmtRate(scenario.weekly_hours)}h/wk</strong></div>
+          <p>${escapeHtml(scenario.detail)}</p><span class="scenario-outcome">${escapeHtml(outcome)}</span>
+        </article>`;
+      }).join('') || '<div class="empty"><strong>No observed pace yet.</strong>Use the weekly-capacity field to test a delivery rate.</div>';
+      renderProjectionChart(projection);
+    }
+
+    function renderPortfolioBlocks(portfolio) {
+      const reallocation = $('#projectionReallocation');
+      const saved = Number(portfolio.reallocation?.savings_hours || 0);
+      const pooled = portfolio.required_weekly_hours;
+      const independent = portfolio.independent_required_weekly_hours;
+      const parts = [];
+      if (saved > 0.05) {
+        parts.push(`<strong>${fmt(saved)}h saved by re-ordering alone.</strong>`
+          + `<span>Same ${fmtRate(portfolio.reallocation.weekly_hours)}h/week, spent earliest-deadline-first across `
+          + `${escapeHtml(String(portfolio.reallocation.accounts_compared))} clients, loses `
+          + `${fmt(portfolio.reallocation.pooled_loss_hours)}h instead of ${fmt(portfolio.reallocation.independent_loss_hours)}h. No extra hours required.</span>`);
+      }
+      if (pooled !== null && independent !== null && independent > pooled + 0.05) {
+        parts.push(`<span>One shared calendar needs <strong>${fmtRate(pooled)}h/week</strong>, not the `
+          + `${fmtRate(independent)}h/week the client rows add up to: capacity frees up as each deadline passes.</span>`);
+      }
+      reallocation.innerHTML = parts.join('');
+      reallocation.hidden = !parts.length;
+
+      const bindingDate = portfolio.binding_deadline?.expiration_date || '';
+      $('#projectionCliffs').innerHTML = (portfolio.cliffs || []).map(cliff => {
+        const binding = cliff.expiration_date === bindingDate;
+        return `<tr class="${cliff.accounts.length > 1 ? 'contested' : ''}">`
+          + `<td>${escapeHtml(fmtSmartDate(cliff.expiration_date))}${binding ? ' <span class="pill">binding</span>' : ''}`
+          + `<span class="account-meta">${escapeHtml(cliff.accounts.join(', '))}</span></td>`
+          + `<td class="number">${fmt(cliff.hours)}h</td><td class="number context">${fmt(cliff.cumulative_hours)}h</td>`
+          + `<td class="number ${binding ? 'lead' : ''}">${fmtRate(cliff.required_weekly_hours_to_here)}h/wk</td></tr>`;
+      }).join('') || '<tr><td colspan="4" class="source-note">No upcoming deadlines.</td></tr>';
+
+      const basis = (portfolio.scenarios || []).find(item => item.id === portfolio.triage_basis);
+      $('#projectionTriageBasis').textContent = basis
+        ? `At ${fmtRate(basis.weekly_hours)}h/week (${basis.name.toLowerCase()})`
+        : 'No scenario available';
+      $('#projectionTriage').innerHTML = (portfolio.triage || []).map(row => `<tr>`
+        + `<td><button class="drill-button" type="button" data-action="projection-drill" data-account-id="${escapeHtml(row.account_id)}">${escapeHtml(row.account_name)}</button>`
+        + `<span class="account-meta">${fmt(row.burnable_hours)}h left · ${escapeHtml(fmtSmartDate(row.first_deadline))}</span></td>`
+        + `<td class="number">${fmt(row.delivered_hours)}h</td>`
+        + `<td class="number ${Number(row.expiring_unused_hours) > 0 ? 'lead' : 'context'}">${fmt(row.expiring_unused_hours)}h</td>`
+        + `<td><span class="triage-state ${escapeHtml(row.state)}">${escapeHtml(titleCase(row.state))}</span></td></tr>`
+      ).join('') || '<tr><td colspan="4" class="source-note">Nothing to triage.</td></tr>';
+    }
+
+    function renderProjectionChart(projection) {
+      const svg = $('#projectionChart');
+      const scenarios = (projection.scenarios || []).filter(item => (item.schedule || []).length > 1);
+      const allPoints = scenarios.flatMap(item => item.schedule || []);
+      if (!allPoints.length) {
+        svg.innerHTML = '<title id="projectionChartTitle">No burn-down curve available</title><desc id="projectionChartDescription">Enter weekly capacity to create a scenario.</desc><text x="380" y="125" text-anchor="middle" class="axis-label">Enter weekly capacity to draw a burn-down curve.</text>';
+        $('#projectionLegend').replaceChildren();
+        return;
+      }
+      // Deadline markers come from packages for one client, or from pooled
+      // cliffs for the portfolio; both reduce to date + hours.
+      const deadlines = (projection.packages || projection.cliffs || []).map(item => ({
+        expiration_date: item.expiration_date,
+        hours: Number(item.remaining_hours ?? item.hours ?? 0),
+      }));
+      const parseTime = value => Date.parse(`${value}T00:00:00Z`);
+      const minTime = Math.min(...allPoints.map(point => parseTime(point.date)));
+      const maxTime = Math.max(...allPoints.map(point => parseTime(point.date)));
+      const maxHours = Math.max(Number(projection.burnable_hours || 0), ...allPoints.map(point => Number(point.remaining_hours || 0)), 1);
+      const width = 760, height = 250, left = 52, right = 18, top = 16, bottom = 34;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const x = value => left + ((parseTime(value) - minTime) / Math.max(maxTime - minTime, 1)) * plotWidth;
+      const y = value => top + (1 - Number(value || 0) / maxHours) * plotHeight;
+      const grid = [0, .5, 1].map(ratio => {
+        const value = maxHours * ratio;
+        const yy = y(value);
+        return `<line class="grid" x1="${left}" y1="${yy}" x2="${width - right}" y2="${yy}"></line><text class="axis-label" x="${left - 8}" y="${yy + 4}" text-anchor="end">${escapeHtml(fmt(value))}h</text>`;
+      }).join('');
+      const deadlineMarks = deadlines.filter(item => {
+        const time = parseTime(item.expiration_date);
+        return time >= minTime && time <= maxTime;
+      }).map(item => {
+        const xx = x(item.expiration_date);
+        return `<line class="deadline" x1="${xx}" y1="${top}" x2="${xx}" y2="${height - bottom}"><title>${escapeHtml(`${fmt(item.hours)} hours expire ${fmtDate(item.expiration_date)}`)}</title></line>`;
+      }).join('');
+      const lines = scenarios.map(scenario => {
+        const points = scenario.schedule.map(point => `${x(point.date).toFixed(1)},${y(point.remaining_hours).toFixed(1)}`).join(' ');
+        return `<polyline class="scenario-line ${escapeHtml(scenario.id)}" points="${points}"><title>${escapeHtml(`${scenario.name}: ${fmtRate(scenario.weekly_hours)} hours per week`)}</title></polyline>`;
+      }).join('');
+      const startDate = new Date(minTime).toISOString().slice(0, 10);
+      const endDate = new Date(maxTime).toISOString().slice(0, 10);
+      svg.innerHTML = `<title id="projectionChartTitle">Burn-down scenarios for remaining client hours</title>
+        <desc id="projectionChartDescription">Remaining hours over time under ${scenarios.length} delivery scenarios. Vertical dashed lines are expiration dates.</desc>
+        ${grid}${deadlineMarks}${lines}
+        <text class="axis-label" x="${left}" y="${height - 9}" text-anchor="start">${escapeHtml(fmtShortDate(startDate))}</text>
+        <text class="axis-label" x="${width - right}" y="${height - 9}" text-anchor="end">${escapeHtml(fmtDate(endDate))}</text>`;
+      $('#projectionLegend').innerHTML = scenarios.map(scenario =>
+        `<span><i class="${escapeHtml(scenario.id)}"></i>${escapeHtml(scenario.name)}</span>`
+      ).join('');
+    }
+
+    async function loadProjectionScenario() {
+      const portfolioMode = state.projection.mode === 'portfolio';
+      const params = new URLSearchParams({ window: state.projection.window });
+      if (!portfolioMode) {
+        if (!state.projection.accountId) return;
+        params.set('account_id', state.projection.accountId);
+      }
+      if (state.projection.weeklyHours !== '') params.set('weekly_hours', state.projection.weeklyHours);
+      if (state.projection.targetDate) params.set('target_date', state.projection.targetDate);
+      const endpoint = portfolioMode ? '/api/projection/portfolio' : '/api/projection/scenario';
+      const request = ++state.projection.request;
+      $('#projectionBody').classList.add('projection-loading');
+      try {
+        const response = await fetch(`${endpoint}?${params}`, { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Projection failed (${response.status})`);
+        if (request !== state.projection.request) return;
+        if (portfolioMode) {
+          state.projection.portfolio = result;
+          renderProjectionResults('Portfolio', result.portfolio, true);
+          announce('Portfolio plan updated.');
+        } else {
+          state.projection.custom = result;
+          renderProjectionResults(result.account_name, result.projection, false);
+          announce(`Projection updated for ${result.account_name}.`);
+        }
+      } catch (error) {
+        if (request === state.projection.request) setError(error.message);
+      } finally {
+        if (request === state.projection.request) $('#projectionBody').classList.remove('projection-loading');
+      }
+    }
+
+    function projectionInputsChanged({ debounce = false } = {}) {
+      state.projection.accountId = $('#projectionAccount').value;
+      state.projection.window = $('#projectionWindow').value;
+      state.projection.weeklyHours = $('#projectionWeeklyHours').value;
+      state.projection.targetDate = $('#projectionTargetDate').value;
+      state.projection.custom = null;
+      state.projection.portfolio = null;
+      clearTimeout(state.projection.timer);
+      // The activity menu depends only on the selected client, never on the
+      // capacity inputs, so it is refreshed before any scenario fetch.
+      renderCatalog();
+      if (state.projection.window === '8w' && state.projection.weeklyHours === '' && !state.projection.targetDate) {
+        renderProjection();
+        return;
+      }
+      state.projection.timer = setTimeout(loadProjectionScenario, debounce ? 250 : 0);
+    }
+
+    /* ---------- Suggested plan ---------- */
+    // Proposals authored by Glean Pi and stored locally. This panel reviews them;
+    // it never sends, books, or writes anything to a source system.
+    function renderPlanSuggestions() {
+      const rows = state.data.plan_suggestions || [];
+      const panel = $('#planSuggestionsPanel');
+      panel.hidden = rows.length === 0;
+      if (!rows.length) return;
+      const pending = rows.filter(row => row.status === 'proposed');
+      const accepted = rows.filter(row => row.status === 'accepted');
+      $('#planSuggestionsCount').textContent = `${pending.length} to review`;
+      $('#planSuggestionsNote').textContent = rows[0].source === 'glean_pi'
+        ? 'Proposed by Glean Pi from your hours and workplace context. Nothing is booked or sent.'
+        : 'Proposed sessions awaiting review.';
+      const sum = list => list.reduce((total, row) => total + Number(row.hours || 0), 0);
+      const months = new Set(rows.map(row => String(row.scheduled_for || '').slice(0, 7)));
+      const clients = new Set(rows.map(row => row.account_id));
+      $('#planSuggestionsTotals').innerHTML = [
+        `<span><strong>${fmt(sum(accepted))}h</strong> accepted</span>`,
+        `<span><strong>${fmt(sum(pending))}h</strong> awaiting review</span>`,
+        `<span>across <strong>${escapeHtml(plural(clients.size, 'client'))}</strong></span>`,
+        `<span>spanning <strong>${escapeHtml(plural(months.size, 'month'))}</strong></span>`,
+      ].join('');
+      $('#planSuggestionsList').innerHTML = rows.map(row => {
+        const cites = (row.citations || []).filter(href => /^https?:\/\//i.test(href));
+        const actions = row.status === 'proposed'
+          ? `<button class="button tiny" type="button" data-action="plan-decide" data-plan-id="${escapeHtml(row.id)}" data-plan-decision="accept">Accept</button>`
+            + `<button class="button tiny secondary" type="button" data-action="plan-decide" data-plan-id="${escapeHtml(row.id)}" data-plan-decision="dismiss">Dismiss</button>`
+          : `<span class="source-note">${escapeHtml(titleCase(row.status))}</span>`;
+        return `<article class="plan-card ${escapeHtml(row.status)} ${row.stale ? 'stale' : ''}">
+          <div class="plan-card-main">
+            <strong>${escapeHtml(row.account_name || row.account_id)} · ${fmt(row.hours)}h</strong>
+            <span>${escapeHtml(row.summary)}</span>
+            <span class="plan-when"><span>${escapeHtml(fmtDate(row.scheduled_for))}</span>${row.stale ? '<span>⚠ planned against older hours — re-plan to confirm</span>' : ''}</span>
+            ${row.rationale ? `<span class="plan-rationale">${escapeHtml(row.rationale)}</span>` : ''}
+            ${cites.length ? `<span class="plan-cites">${cites.map((href, index) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">source ${index + 1}</a>`).join('')}</span>` : ''}
+          </div>
+          <div class="plan-actions">${actions}</div>
+        </article>`;
+      }).join('');
+    }
+
+    async function decidePlanSuggestion(button) {
+      const id = button.dataset.planId;
+      const decision = button.dataset.planDecision;
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/planning/suggestions/${encodeURIComponent(id)}/${decision}`, {
+          method: 'POST',
+          headers: { 'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '' },
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not update the plan (${response.status})`);
+        state.data.plan_suggestions = result.suggestions || [];
+        renderPlanSuggestions();
+        announce(decision === 'accept' ? 'Session accepted.' : 'Session dismissed.');
+      } catch (error) {
+        setError(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    /* ---------- Adoption OS catalog ---------- */
+    // Names what the remaining hours are supposed to buy. This is a recommended
+    // shape from Glean's scoping deck, not an entitlement, so the copy says so.
+    function renderCatalog() {
+      const panel = $('#catalogPanel');
+      const portfolioMode = state.projection.mode === 'portfolio';
+      const account = portfolioMode ? null : (state.data.accounts || []).find(item => item.id === state.projection.accountId);
+      const catalog = portfolioMode ? state.data.catalog : (account?.catalog);
+      if (!catalog?.available) { panel.hidden = true; return; }
+      panel.hidden = false;
+
+      const rows = catalog.phases;
+      const scale = Math.max(...rows.map(row => Math.max(row.recommended_hours, row.delivered_hours)), 1);
+      $('#catalogBars').innerHTML = rows.map(row => {
+        const over = row.delivered_hours > row.recommended_hours;
+        const width = Math.min(100, (row.delivered_hours / scale) * 100);
+        const mark = (row.recommended_hours / scale) * 100;
+        // A pooled row can be short in one account and over in another at the
+        // same time, so those two facts are spelled out rather than stacked as
+        // a contradictory "short 5h / over 10h".
+        let figs;
+        if (row.recommended_hours === 0) {
+          figs = `<strong>${fmt(row.delivered_hours)}h</strong> · outside the template`;
+        } else {
+          figs = `<strong>${fmt(row.delivered_hours)}h</strong> of ${fmt(row.recommended_hours)}h`;
+          if (row.gap_hours > 0 && row.overspend_hours > 0) {
+            figs += ` · ${fmt(row.gap_hours)}h short in some, ${fmt(row.overspend_hours)}h over in others`;
+          } else if (row.gap_hours > 0) {
+            figs += ` · short ${fmt(row.gap_hours)}h`;
+          } else if (row.overspend_hours > 0) {
+            figs += ` · over ${fmt(row.overspend_hours)}h`;
+          }
+        }
+        return `<div class="catalog-row ${row.in_aiom_template === false ? 'off-template' : ''}">
+          <span class="catalog-phase">${escapeHtml(row.phase)}${row.in_aiom_template === false ? ' <span class="source-note">(outside template)</span>' : ''}</span>
+          <span class="catalog-track" role="img" aria-label="${escapeHtml(String(row.delivered_hours))} of ${escapeHtml(String(row.recommended_hours))} recommended hours delivered">
+            <span class="${over ? 'catalog-over' : 'catalog-done'}" style="width:${width}%"></span>
+            ${row.recommended_hours > 0 ? `<span style="position:absolute;top:0;bottom:0;left:${mark}%;width:2px;background:var(--artifact-text);opacity:.45"></span>` : ''}
+          </span>
+          <span class="catalog-figs">${figs}</span>
+        </div>`;
+      }).join('');
+
+      if (portfolioMode) {
+        $('#catalogTemplate').textContent = `${plural(catalog.accounts_analyzed, 'account')}`;
+        $('#catalogHeadline').textContent = 'Delivered hours against the recommended Adoption OS shape, pooled across the portfolio. Pick a client to see the named activities.';
+        $('#catalogMenu').innerHTML = '';
+        $('#catalogNote').textContent = 'Recommended shape only — hours can be realigned to client priorities.';
+      } else {
+        const t = catalog.template || {};
+        $('#catalogTemplate').textContent = `${fmt(t.package_hours)}h ${t.label || ''}`.trim();
+        $('#catalogHeadline').textContent = catalog.headline || '';
+        $('#catalogNote').textContent = t.basis === 'scaled'
+          ? `Scaled from the published ${fmt(t.scaled_from_package_hours)}h shape — no template is published for this package size.`
+          : 'Recommended shape only — hours can be realigned to client priorities.';
+        const sessions = catalog.plan?.sessions || [];
+        $('#catalogMenu').innerHTML = sessions.length
+          ? sessions.map(item => `<article class="catalog-card">
+              <div class="catalog-card-head"><strong>${escapeHtml(item.phase)}</strong><span class="catalog-figs"><strong>${fmt(item.hours)}h</strong>${item.covers_gap ? '' : ` of ${fmt(item.gap_hours)}h`}</span></div>
+              <ul>${item.activities.map(name => `<li>${escapeHtml(name)}</li>`).join('')}</ul>
+            </article>`).join('')
+          : '';
+      }
+
+      const caveats = [];
+      if (catalog.off_template_hours > 0) {
+        const names = (catalog.off_template_phases || []).map(item => item.phase).join(', ') || 'work outside the AIOM template';
+        caveats.push(`${fmt(catalog.off_template_hours)}h went to ${names}, which the template budgets at zero.`);
+      }
+      if (catalog.unmapped_hours > 0) caveats.push(`${fmt(catalog.unmapped_hours)}h sit in categories not mapped to any phase.`);
+      if (!portfolioMode && catalog.plan?.surplus_hours > 0) caveats.push(`${fmt(catalog.plan.surplus_hours)}h remain beyond the recommended shape.`);
+      $('#catalogCaveat').textContent = caveats.join(' ');
+    }
+
+    function setProjectionMode(mode, accountId) {
+      state.projection.mode = mode === 'client' ? 'client' : 'portfolio';
+      if (accountId) state.projection.accountId = String(accountId);
+      renderProjection();
+      renderCatalog();
+      // A custom capacity or target date must survive the mode switch, so the
+      // question the reader was asking is re-answered against the new scope.
+      if (state.projection.window !== '8w' || state.projection.weeklyHours !== '' || state.projection.targetDate) {
+        clearTimeout(state.projection.timer);
+        state.projection.timer = setTimeout(loadProjectionScenario, 0);
+      }
     }
 
     function filteredAccounts() {
@@ -2122,12 +2705,12 @@
     // account table and workstream list are patched in place on every refresh, and
     // reparenting them mid-render would drop event bindings and scroll position.
     const LAYOUT_GROUPS = {
-      sections: ['attention', 'accounts', 'overview', 'quality'],
+      sections: ['attention', 'projection', 'accounts', 'overview', 'quality'],
       hero: ['remaining', 'overage', 'expired'],
       overview_panels: ['risk', 'weekly'],
     };
     const SLOT_LABELS = {
-      attention: 'Needs attention', accounts: 'All accounts', overview: 'Overview panels',
+      attention: 'Needs attention', projection: 'Burn-down planner', accounts: 'All accounts', overview: 'Overview panels',
       quality: 'Data quality', remaining: 'Hours remaining', overage: 'Over budget',
       expired: 'Expired unused', risk: 'Where the remaining hours sit', weekly: 'This week',
     };
@@ -2321,6 +2904,9 @@
       'remediation-action': button => applyRemediationAction(button),
       'workstream-history': button => loadWorkstreamHistory(button),
       'prompt-cancel': () => $('#promptDialog').close(),
+      'projection-mode': button => setProjectionMode(button.dataset.projectionMode),
+      'projection-drill': button => setProjectionMode('client', button.dataset.accountId),
+      'plan-decide': button => decidePlanSuggestion(button),
     };
 
     document.addEventListener('click', event => {
@@ -2384,6 +2970,10 @@
     $('#riskFilter').addEventListener('change', event => { state.filters.risk = event.target.value; renderAccounts(); });
     $('#sort').addEventListener('change', event => { state.filters.sort = event.target.value; renderAccounts(); });
     $('#weeklyOnly').addEventListener('change', event => { state.filters.weeklyOnly = event.target.checked; renderAccounts(); });
+    $('#projectionAccount').addEventListener('change', () => projectionInputsChanged());
+    $('#projectionWindow').addEventListener('change', () => projectionInputsChanged());
+    $('#projectionWeeklyHours').addEventListener('input', () => projectionInputsChanged({ debounce: true }));
+    $('#projectionTargetDate').addEventListener('change', () => projectionInputsChanged());
     // Escape and backdrop clicks must clear selection state, not just hide the modal.
     $('#detail').addEventListener('cancel', event => { event.preventDefault(); closeDetail(); });
     $('#detail').addEventListener('click', event => { if (event.target === $('#detail')) closeDetail(); });

@@ -18,12 +18,16 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Scores entitlement source, hours mapping, service period, project linkage, and time quality independently from Tier 1 through Tier 4.
 - Keeps current reported totals unchanged in observe-only mode while separating governed and provisional exposure.
 - Leads with one figure: hours at risk in the next 90 days, plus a short ranked list of the accounts actively losing hours.
+- Projects each client's remaining hours to package expiration, compares trailing delivery pace with the flat weekly pace needed to land every hour, and models custom weekly-capacity and finish-by-date scenarios without changing reconciled totals.
+- Plans the whole portfolio against one shared weekly capacity, so the required pace reflects capacity freed as each deadline passes rather than assuming one calendar per client, and names which clients get served and which starve at a given rate.
 - Reports how current the data is as a single explicit signal, so a stale pull reads as "refresh me", not as dozens of evidence failures.
 - Shows week-over-week movement on every headline figure once a second distinct refresh exists.
 - Converts Tier 3/4 evidence into private, deterministic remediation workstreams, grouping shared root causes across accounts while retaining an independently validated account/dimension instance.
 - Ranks that work by hours at stake and time remaining rather than by evidence tier, so priority stays meaningful.
 - Ranks transparent T2 and T1 remediation paths by effort, durability, breadth, impact, dependencies, and automatic validation; T2 is the minimum governed outcome and T1 is an optional stronger target.
 - Opens a selected-path execution workspace with source record links, approval-gated MCP change packets, connector capability boundaries, and owner-specific Slack handoffs without writing or sending from the local app.
+- Builds a deterministic planning brief so Glean Pi can propose context-grounded sessions for the remaining hours, validated against real packages and reviewed locally before anything counts as a plan.
+- Maps remaining hours onto the named Adoption OS activities for the package size, so "43 hours left" becomes the specific workshops and programmes the account has not received.
 
 ## Requirements
 
@@ -126,6 +130,8 @@ SF_AIOM_MATCH_VALUE=Exact stored Salesforce value
 ```
 
 ## Package inference
+
+`config/adoption_os_catalog.json` holds the Adoption OS hour shape, the phase activity lists, and the category-to-phase mapping. The hour allocations and activity names are transcribed from the scoping deck and carry `provenance` with the source URL and `verified_on`; the category mapping is explicitly marked `local judgement`, because no published mapping exists. Edit this file rather than the engine when a category is added or the recommended shape changes.
 
 Package mappings are in [`config/packages.json`](./config/packages.json). Opportunity-level overrides intentionally short-circuit the entire Opportunity. Otherwise, exact `product_codes` mappings take precedence over line-item overrides and text/price inference and are Tier 1 hours evidence; fallback paths remain available but receive lower governance confidence.
 
@@ -382,6 +388,73 @@ Supported workstream actions include `acknowledge`, `start`, `resume`, `ready_fo
 
 The remediation database and its parent directory use owner-only permissions. Dashboard mutations and outbox transitions require an ephemeral per-process action token, same-origin requests, and loopback binding; responses deny framing to reduce local CSRF/clickjacking risk. The application remains a local single-user tool rather than a multi-user authorization system. The local process never stores SaaS credentials and never directly sends Salesforce, Rocketlane, or Slack writes. Those external actions occur only through the user's authenticated Glean MCP session after explicit instruction and, for source writes, final pre-write confirmation.
 
+## Burn-down projections
+
+The **Burn-down planner** uses the package expiration date already calculated by reconciliation (`close_date + 1 year`, inclusive) as the delivery deadline. It does not introduce or infer a separate Salesforce renewal date.
+
+For each account, it shows:
+
+- **Current pace:** positive billable Rocketlane hours per week over a selectable trailing 4-, 8-, or 13-week window. Negative corrections do not reduce delivery pace, and fewer than 14 days of history is reported as no signal rather than extrapolated.
+- **Needed each week:** the smallest flat weekly rate that consumes every remaining package before its expiration. The binding deadline can be a later, larger package rather than the next package to expire.
+- **Keep the current pace:** a FIFO simulation that quantifies hours projected to expire unused at the observed rate.
+- **Land every hour:** the required flat rate, rounded up so simulating the displayed number actually reaches zero.
+- **Weekly capacity:** an operator-supplied rate to test what can realistically be delivered.
+- **Finish by:** the rate needed to deliver all entitlement available by a selected date; packages that have not opened by that date are identified rather than falsely counted as losses.
+
+Projected delivery accrues uniformly by calendar day (`weekly_hours / 7`) and draws from the earliest-expiring active entitlement first, matching reconciliation's FIFO policy. Projection fields live under `account.projection`, top-level `projection`, and `metrics.projection_*`; they never alter sold, billed, remaining, at-risk, expired-unused, or overage totals. `GET /api/projection/scenario` recomputes one account's interactive scenarios from the report already in memory and does not refresh or write source data.
+
+### Portfolio plan
+
+The planner opens on **Portfolio**, which pools every burnable package across every account onto one shared calendar and runs the same earliest-deadline-first simulator. This matters because summing per-account required rates assumes one delivery calendar per client and overstates the real requirement: once an early deadline passes, that capacity is available for later work. On the current portfolio the pooled requirement is **8.27 h/week** against a summed **12.08 h/week**. Both are shown, because a reader who adds up the account column deserves to find their own number.
+
+The portfolio view adds:
+
+- **Deadline cliffs:** remaining hours grouped by the date they expire, with the cumulative debt and the critical-ratio pace each cliff demands. The binding deadline is labelled rather than inferred.
+- **Who gets served:** the simulated run rolled up per account at the planned capacity, marking each client `fully_served`, `partly_served`, or `starved`, ranked worst-loss first. Selecting a client drills into the existing single-client view.
+- **Re-ordering savings:** the loss avoided by spending the *same* observed pace earliest-deadline-first instead of per-account. This comparison covers only accounts that have an observed pace, because a no-signal account has no measured rate to contribute and no measured loss to compare against.
+
+Per-package attribution (`by_package`) records delivered, expiring-unused, and unburned hours for every package, and those three always sum back to its starting balance. Package IDs are namespaced by account, since two accounts can carry the same opportunity-derived ID. When several accounts share one expiration date the cliff row is marked as shared: at an identical deadline the split between them is a scheduling choice, not a fact from the data. `GET /api/projection/portfolio` recomputes the pooled plan with a supplied capacity, window, or finish-by date.
+
+## Context-grounded hour planning
+
+The planner can say how many hours must land each week. It cannot say what work those hours should buy, because that lives in calls, Slack threads, account plans, and open customer asks. The local process holds no SaaS credentials and cannot call Glean's connected tools, so planning is split across the same boundary the remediation workflow already uses.
+
+1. **The brief is deterministic.** `hours_recon/planning.py` assembles reconciled facts only: hours left, deadlines, required and observed pace, the exact package IDs a plan may draw on, recent delivery categories, project owners, and known data-quality flags. No model output enters the local process on this path.
+
+   ```bash
+   python3 scripts/hours_recon_planning.py brief --weekly-hours 6
+   ```
+
+   Supplying a weekly capacity changes the question from "how do I land everything" to "what do I sacrifice", and the brief then carries each account's `at_planned_capacity` outcome. Because that changes the facts, it also changes the brief digest.
+
+2. **Glean Pi plans against it.** Ask Pi: **"plan my remaining hours."** The project skill at `.glean/skills/hours-recon-plan-hours/SKILL.md` reads the brief, gathers real context for the most urgent accounts through the authenticated session, and proposes sessions back over loopback.
+
+3. **The local app validates and stores proposals.** `POST /api/planning/suggestions` requires the per-process action token and rejects the whole batch unless every session cites a package that exists in the brief, keeps proposed hours within that package's remaining balance, and schedules inside its service window. The submitted `brief_digest` must match a brief rebuilt from the current report, so a plan written against stale hours is refused rather than displayed beside numbers it never saw.
+
+4. **Nothing is a plan until it is accepted.** The **Suggested plan** panel shows each proposal with its rationale and citations. Accept or dismiss is recorded locally; a later planning run replaces only undecided proposals, never revokes a decision, and skips re-asking a session that was already decided. A suggestion whose brief predates the current report is flagged stale.
+
+Suggestions never change reported hours and are never sent anywhere. Messaging an owner or writing to a source system remains a separate, explicitly reviewed action through the Slack and source-action outboxes.
+
+## What these hours can buy
+
+A burn-down says how many hours are left. It cannot say what they were supposed to buy, so an account whose adoption programme never started looks identical to one that is simply back-loaded.
+
+`hours_recon/catalog.py` closes that gap by comparing delivered time against the published Adoption OS hour shape for the package size, then naming the activities in the phases that are behind. Hour allocations and activity names live in `config/adoption_os_catalog.json`, transcribed from Glean's own scoping deck; the module invents no numbers.
+
+How it reads the data:
+
+- **Template selection keys off sold hours, not the tier label.** Published sizes (20 / 50 / 100 / 200) are used verbatim. Anything else, including a 300-hour Strategic package or a multi-package account, is scaled from the nearest published size and flagged `scaled`. One live package carries the tier string `2E+1 hours` from a mangled spreadsheet export, which is exactly why the label is not trusted.
+- **Delivered time is attributed by the `billable` and `excluded` flags, not by category text.** Several categories are named "(Non-Billable)" while carrying `billable: true`.
+- **A category with no phase mapping is reported, never bucketed.** Unmapped hours surface as `unmapped_categories` so the mapping can be corrected instead of quietly absorbing the error.
+- **SA-delivered work is reported outside the template.** It consumes package hours but is not AIOM motion, so every template allocates it zero and spend there is shown separately. Crediting it to an AIOM phase would hide that the enablement budget went elsewhere.
+- **Remaining hours fill the earliest under-served phase first.** Adoption OS is sequential; a business-unit workshop before a success plan exists is theatre. Hours left after the recommended shape is satisfied are reported as `surplus_hours` rather than padded onto the last phase.
+
+The shape is a recommendation, not an entitlement: every source slide is labelled "Example" and states that hours can be realigned to client priorities. The dashboard copy says so, and the module reports gaps rather than obligations.
+
+`GET /api/catalog` returns the pooled view plus every account; `GET /api/catalog?account_id=...` returns one account. The analysis is also attached to each account as `account.catalog`, pooled under `catalog`, and summarised in `metrics.catalog_*`. Planning briefs carry the under-served phases as `accounts[].adoption_os`, so proposed sessions name a real workshop instead of a generic "working session".
+
+One known limitation: no Rocketlane category in current use describes COE workshops, incentives, onsites, or celebrations, so **Scale & Sustain Long-Term** can only ever show a gap. A test pins that fact so the mapping is updated deliberately rather than by accident.
+
 ## Calculation rules
 
 For each billable time entry, packages are eligible when:
@@ -406,7 +479,7 @@ Risk bands for unused hours:
 python3 -m unittest discover -v
 ```
 
-The suite covers package inference, canonical ProductCode mappings, explicit service periods, evidence-tier weakest-link behavior, governed/provisional conservation, aliases and match provenance, remediation path validation and ranking, systemic grouping with account instances, deterministic fingerprints, T2 closure with optional T1 targets, retrieval idempotency, regression reopening, clean v1 reset, requester/scope isolation, Slack MCP queue idempotency, claim-before-send transitions, uncertain-delivery duplicate prevention, safe permalink evidence, preparation/copy/send tracking, private persistence, collision safety, fuzzy suggestions, FIFO allocation, pre-entitlement timing, future-entitlement isolation, inclusive expiration, overage, billable filtering, weekly activity, risk boundaries, deterministic ordering, JSON output, and total rollups.
+The suite covers package inference, canonical ProductCode mappings, explicit service periods, evidence-tier weakest-link behavior, governed/provisional conservation, aliases and match provenance, remediation path validation and ranking, systemic grouping with account instances, deterministic fingerprints, T2 closure with optional T1 targets, retrieval idempotency, regression reopening, clean v1 reset, requester/scope isolation, Slack MCP queue idempotency, claim-before-send transitions, uncertain-delivery duplicate prevention, safe permalink evidence, preparation/copy/send tracking, private persistence, collision safety, fuzzy suggestions, FIFO allocation, pre-entitlement timing, future-entitlement isolation, inclusive expiration, overage, billable filtering, weekly activity, risk boundaries, burn-down observed and required rates, FIFO scenario simulation, future package windows, projection idempotency and total isolation, deterministic ordering, JSON output, and total rollups.
 
 `tests/test_mcp_pipeline.py` additionally covers the batched refresh path: SOQL subquery and columnar payload equivalence, OpportunityLineItem precedence over quote lines, approved-over-primary quote selection with no combining, quote service-window inheritance, time-entry deduplication, explicit auditing of zero-opportunity accounts, stale-report-date and out-of-scope rejection, coverage derivation from pagination evidence, refusal to publish incomplete coverage, binding TTL and degradation, the locked minimal snapshot schema, and validator detection of injected count, source, scope, hours, and governance drift.
 
@@ -422,14 +495,19 @@ hours_recon/matching.py     Conservative matching with provenance
 hours_recon/mcp_normalize.py Raw MCP payloads to schema-v1 snapshot, audits, and coverage
 hours_recon/mcp_validate.py  Deterministic snapshot and report validation checks
 hours_recon/reconcile.py     FIFO, risk, weekly checks, totals
+hours_recon/projection.py    Observed pace, required pace, FIFO burn-down scenarios, and the pooled portfolio plan
+hours_recon/planning.py      Deterministic planning briefs and suggestion validation
+hours_recon/catalog.py       Adoption OS activity catalog: what the remaining hours can buy
 hours_recon/remediation_policy.py  Versioned path catalog and recommendation policy
 hours_recon/remediation.py   Workstream grouping, identities, impact, and Slack formatting
 hours_recon/remediation_execution.py  MCP packets, source links, capability boundaries, and owner handoffs
 hours_recon/remediation_store.py  Private SQLite planner, source-action, and Slack outbox persistence
 hours_recon/service.py       Refresh, cache, governance, and planner orchestration
 scripts/hours_recon_source_outbox.py  Loopback source-action helper used by the Pi skill
+scripts/hours_recon_planning.py  Loopback planning-brief and suggestion helper used by the Pi skill
 scripts/hours_recon_slack_outbox.py  Loopback Slack helper used by the Pi skill
 .glean/skills/hours-recon-source-execute/  Authenticated Salesforce/Rocketlane write playbook
+.glean/skills/hours-recon-plan-hours/  Context-grounded hour planning playbook
 .glean/skills/hours-recon-slack-send/  Authenticated Slack MCP send playbook
 static/index.html            Interactive dashboard
 config/                      Package and account mappings

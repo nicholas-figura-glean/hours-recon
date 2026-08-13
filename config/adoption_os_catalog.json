@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "hour_allocations": {
+      "title": "Adoption OS Hours Scoping for Kick-Off",
+      "url": "https://docs.google.com/presentation/d/108oc92Y9KbVUU3DtqyQIbkzDM42yFXoTYU2icbvS6Jk",
+      "owner": "Jordan Benzaken",
+      "note": "Phase-level hour allocations and activity lists are transcribed verbatim from the 20/50/100/200-hour example slides. Each slide is labelled 'Example' and states: 'While this is the recommended approach, hours can be realigned based on client priorities.' Treat these as a recommended shape, never as a contractual entitlement."
+    },
+    "activity_definitions": {
+      "title": "AIOM Operating Manual",
+      "url": "https://docs.google.com/document/d/1sCLkFHIrbtEbwUFGbojGhAOKRkU-gh5eRZJ_K8jvsj4",
+      "owner": "Carrie Arndt",
+      "note": "Phase names and AIOM ownership boundaries. Confirms the motion scales with hours: 'The key thing that changes by package size is not who the AIOM is, but how much of the AIOM motion can be executed.'"
+    },
+    "category_phase_map": {
+      "source": "local judgement",
+      "note": "Mapping from Rocketlane time categories to Adoption OS phases is NOT published anywhere. It is maintained here so it can be corrected without touching engine code. Categories absent from this map are reported as unmapped rather than silently bucketed."
+    },
+    "verified_on": "2026-08-13",
+    "verified_by": "nick.figura@glean.com"
+  },
+  "phases": [
+    {
+      "id": "prep_strategy_planning",
+      "name": "Preparation, Strategy & Planning",
+      "order": 1,
+      "in_aiom_template": true
+    },
+    {
+      "id": "awareness_readiness",
+      "name": "Build Awareness & Readiness",
+      "order": 2,
+      "in_aiom_template": true
+    },
+    {
+      "id": "expand_stickiness",
+      "name": "Expand & Create Stickiness",
+      "order": 3,
+      "in_aiom_template": true
+    },
+    {
+      "id": "scale_sustain",
+      "name": "Scale & Sustain Long-Term",
+      "order": 4,
+      "in_aiom_template": true
+    },
+    {
+      "id": "additional_agent_support",
+      "name": "Additional Agent Support",
+      "order": 5,
+      "in_aiom_template": true,
+      "note": "The '+ N hr Add'l Agent Support' line on the scoping slides."
+    },
+    {
+      "id": "meetings_ad_hoc",
+      "name": "Meetings & Ad Hoc Support",
+      "order": 6,
+      "in_aiom_template": true,
+      "note": "The '+ N hr Meetings & Ad Hoc Support' line. This is overhead the template budgets for, not delivery."
+    },
+    {
+      "id": "sa_technical",
+      "name": "SA Technical Work",
+      "order": 7,
+      "in_aiom_template": false,
+      "note": "SA-delivered billable work consumes package hours but is not part of the AIOM enablement shape, so every template allocates it zero. Spend here is surfaced separately rather than counted against an AIOM phase."
+    }
+  ],
+  "templates": [
+    {
+      "package_hours": 20,
+      "label": "Low Touch",
+      "tier_examples": ["Starter", "Growth 20"],
+      "allocations": {
+        "prep_strategy_planning": 0.5,
+        "awareness_readiness": 8.0,
+        "expand_stickiness": 10.0,
+        "scale_sustain": 0.0,
+        "additional_agent_support": 0.0,
+        "meetings_ad_hoc": 2.0,
+        "sa_technical": 0.0
+      },
+      "published_as": {
+        "prep_strategy_planning": "<1 hr",
+        "awareness_readiness": "8hr",
+        "expand_stickiness": "10hr",
+        "scale_sustain": "0hr",
+        "meetings_ad_hoc": "+ 2hr"
+      },
+      "source_note": "The slide prints '<1 hrs' for the first phase; the remaining printed lines already total 20. 0.5 is used as a working value, so component sum is 20.5 against a 20-hour package.",
+      "business_unit_target": "1-3 departments",
+      "activities": {
+        "prep_strategy_planning": ["Client kick-off", "Adoption Strategy Session", "Success Planning Workshop"],
+        "awareness_readiness": ["Setup Glean Q&A bot", "Training (Foundations, Prompting & Intro to Agents)", "Client Syncs & Check-ins", "Out-of-the-box Comms"],
+        "expand_stickiness": ["\u201cNext Steps\u201d Strategy Session", "Business-Level Workshops (target 1-3 dept)", "Support for Champions"],
+        "scale_sustain": ["Out-of-the-box resources", "Glean COE Workshop, incentives strategy, onsite activities or celebrations (only with additional hours)"],
+        "additional_agent_support": [],
+        "meetings_ad_hoc": ["Meetings & Ad Hoc Support"],
+        "sa_technical": []
+      }
+    },
+    {
+      "package_hours": 50,
+      "label": "Mid Touch",
+      "tier_examples": ["Standard", "Growth 50"],
+      "allocations": {
+        "prep_strategy_planning": 3.0,
+        "awareness_readiness": 15.0,
+        "expand_stickiness": 18.0,
+        "scale_sustain": 5.0,
+        "additional_agent_support": 5.0,
+        "meetings_ad_hoc": 4.0,
+        "sa_technical": 0.0
+      },
+      "published_as": {
+        "prep_strategy_planning": "3hr",
+        "awareness_readiness": "15hr",
+        "expand_stickiness": "18hr",
+        "scale_sustain": "5hr",
+        "additional_agent_support": "+ 5hr",
+        "meetings_ad_hoc": "+ 4hr"
+      },
+      "business_unit_target": "4-5 departments",
+      "activities": {
+        "prep_strategy_planning": ["Client kick-off", "Adoption Strategy Session", "Success Planning Workshop", "Agent Governance Workshop"],
+        "awareness_readiness": ["Initial Agent Build support (incl. Glean Q&A bot)", "Training (Foundations, Prompting & Intro to Agents)", "Client Syncs & Check-ins", "Out-of-the-box Comms"],
+        "expand_stickiness": ["\u201cNext Steps\u201d Strategy Session", "Business-Level Workshops (target 4-5 dept)", "Support for Champions & Power Users"],
+        "scale_sustain": ["Sync on Incentives Strategy", "Onsite Activity", "Ongoing Activities & Celebrations", "Out-of-the-box resources"],
+        "additional_agent_support": ["Additional Agent Support"],
+        "meetings_ad_hoc": ["Meetings & Ad Hoc Support"],
+        "sa_technical": []
+      }
+    },
+    {
+      "package_hours": 100,
+      "label": "High Touch",
+      "tier_examples": ["Select", "Growth 100"],
+      "allocations": {
+        "prep_strategy_planning": 5.0,
+        "awareness_readiness": 29.0,
+        "expand_stickiness": 42.0,
+        "scale_sustain": 11.0,
+        "additional_agent_support": 5.0,
+        "meetings_ad_hoc": 8.0,
+        "sa_technical": 0.0
+      },
+      "published_as": {
+        "prep_strategy_planning": "5hr",
+        "awareness_readiness": "29hr",
+        "expand_stickiness": "42hr",
+        "scale_sustain": "11hr",
+        "additional_agent_support": "+ 5hr",
+        "meetings_ad_hoc": "+ 8hr"
+      },
+      "business_unit_target": "5-6 departments",
+      "activities": {
+        "prep_strategy_planning": ["Client kick-off", "Adoption Strategy Session", "Success Planning Workshop", "Agent Governance Workshop"],
+        "awareness_readiness": ["Initial Agent Build support (incl. Glean Q&A bot)", "Training (Foundations, Prompting, Intro to Agents, Adv. Agents, Office Hours)", "Client Syncs & Check-ins", "Out-of-the-box Comms"],
+        "expand_stickiness": ["\u201cNext Steps\u201d Strategy Session", "Business-Level Workshops (target 5-6 dept)", "Support for Champions & Use Case Workshops", "Support for Power User Program"],
+        "scale_sustain": ["Glean COE Workshop", "Sync on Incentives Strategy", "Onsite Activity", "Ongoing Activities & Celebrations", "Out-of-the-box resources"],
+        "additional_agent_support": ["Additional Agent Support"],
+        "meetings_ad_hoc": ["Meetings & Ad Hoc Support"],
+        "sa_technical": []
+      }
+    },
+    {
+      "package_hours": 200,
+      "label": "White Glove",
+      "tier_examples": ["Advanced"],
+      "allocations": {
+        "prep_strategy_planning": 8.0,
+        "awareness_readiness": 50.0,
+        "expand_stickiness": 77.0,
+        "scale_sustain": 30.0,
+        "additional_agent_support": 15.0,
+        "meetings_ad_hoc": 20.0,
+        "sa_technical": 0.0
+      },
+      "published_as": {
+        "prep_strategy_planning": "8hr",
+        "awareness_readiness": "50hr",
+        "expand_stickiness": "77hr",
+        "scale_sustain": "30hr",
+        "additional_agent_support": "+ 15hr",
+        "meetings_ad_hoc": "+ 20hr"
+      },
+      "business_unit_target": "6-8+ departments",
+      "activities": {
+        "prep_strategy_planning": ["Client kick-off", "Adoption Strategy Session", "Success Planning Workshop", "Agent Governance Workshop"],
+        "awareness_readiness": ["Initial Agent Build support (incl. Glean Q&A bot)", "Training (Foundations, Prompting, Intro to Agents, Adv. Agents, Office Hours)", "Client Syncs & Check-ins", "Custom Comms + Out-of-the-box Comms"],
+        "expand_stickiness": ["\u201cNext Steps\u201d Strategy Session", "Business-Level Workshops (target 6-8+ dept)", "Support for Champions, Use Case Workshops & advisory", "Support for Power User Program (x2)"],
+        "scale_sustain": ["Glean COE Workshop", "Incentives Strategy Planning & Support", "Onsite Activity", "Ongoing Activities & Celebrations", "Out-of-the-box resources"],
+        "additional_agent_support": ["Additional Agent Support"],
+        "meetings_ad_hoc": ["Meetings & Ad Hoc Support"],
+        "sa_technical": []
+      }
+    }
+  ],
+  "category_phase_map": {
+    "AIOM-Account Planning": "prep_strategy_planning",
+    "AIOM-Agent Building": "awareness_readiness",
+    "AIOM-General Trainings": "awareness_readiness",
+    "zDEP - AIOM-General Platform Training (Search & Chat)": "awareness_readiness",
+    "zDEP - AIOM-\u201cArt of the Possible\u201d Training": "awareness_readiness",
+    "AIOM-Agent Advisory": "additional_agent_support",
+    "zDEP - AIOM-End-user Support/Enablement via Slack Channel": "expand_stickiness",
+    "AIOM-Client Account Meetings": "meetings_ad_hoc",
+    "AIOM-Internal Account Meetings": "meetings_ad_hoc",
+    "AIOM-Admin, Prep & Logistics": "meetings_ad_hoc",
+    "zDEP - AIOM- Customer Meeting/Prep": "meetings_ad_hoc",
+    "SA-Technical Escalation (Billable)": "sa_technical",
+    "SA-Custom Connector Development (Billable)": "sa_technical",
+    "SA-Custom Connector Enablement (Billable)": "sa_technical",
+    "SA-Agent & Use Case Development (Billable)": "sa_technical",
+    "SA-Customer Working Session (Billable)": "sa_technical"
+  },
+  "deprecated_category_prefixes": ["zDEP"]
+}

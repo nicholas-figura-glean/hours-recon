@@ -1562,22 +1562,33 @@ class LayoutPreferenceTests(unittest.TestCase):
     def test_default_is_the_canonical_order_and_is_not_marked_customized(self):
         result = self.store.layout_preference(**self.scope)
         self.assertFalse(result["customized"])
-        self.assertEqual(["attention", "accounts", "overview", "quality"], result["layout"]["sections"])
+        self.assertEqual(
+            ["attention", "projection", "accounts", "overview", "quality"],
+            result["layout"]["sections"],
+        )
         self.assertEqual(["remaining", "overage", "expired"], result["layout"]["hero"])
 
     def test_a_saved_order_round_trips_and_reset_restores_the_default(self):
         self.store.save_layout_preference(
-            layout={"sections": ["quality", "accounts", "overview", "attention"]}, actor="nick", **self.scope,
+            layout={"sections": ["quality", "projection", "accounts", "overview", "attention"]},
+            actor="nick",
+            **self.scope,
         )
         stored = self.store.layout_preference(**self.scope)
         self.assertTrue(stored["customized"])
-        self.assertEqual(["quality", "accounts", "overview", "attention"], stored["layout"]["sections"])
+        self.assertEqual(
+            ["quality", "projection", "accounts", "overview", "attention"],
+            stored["layout"]["sections"],
+        )
         self.store.reset_layout_preference(**self.scope)
         self.assertFalse(self.store.layout_preference(**self.scope)["customized"])
 
     def test_a_partial_order_is_completed_rather_than_hiding_the_omitted_sections(self):
         normalized = RemediationStore.normalize_layout({"sections": ["quality"]})
-        self.assertEqual(["quality", "attention", "accounts", "overview"], normalized["sections"])
+        self.assertEqual(
+            ["quality", "attention", "projection", "accounts", "overview"],
+            normalized["sections"],
+        )
         # Every group is always present and complete, even when the client sent none.
         self.assertEqual(set(RemediationStore.LAYOUT_SLOTS), set(normalized))
 
@@ -1587,7 +1598,10 @@ class LayoutPreferenceTests(unittest.TestCase):
             "evil": ["payload"],
             "hero": "not-a-list",
         })
-        self.assertEqual(["quality", "attention", "accounts", "overview"], normalized["sections"])
+        self.assertEqual(
+            ["quality", "attention", "projection", "accounts", "overview"],
+            normalized["sections"],
+        )
         self.assertNotIn("evil", normalized)
         self.assertEqual(["remaining", "overage", "expired"], normalized["hero"])
 
@@ -1599,13 +1613,19 @@ class LayoutPreferenceTests(unittest.TestCase):
         connection.close()
         result = self.store.layout_preference(**self.scope)
         self.assertFalse(result["customized"])
-        self.assertEqual(["attention", "accounts", "overview", "quality"], result["layout"]["sections"])
+        self.assertEqual(
+            ["attention", "projection", "accounts", "overview", "quality"],
+            result["layout"]["sections"],
+        )
 
     def test_layouts_are_isolated_per_scope(self):
         self.store.save_layout_preference(layout={"sections": ["quality"]}, actor="nick", **self.scope)
         other = self.store.layout_preference(scope_id="other", portfolio_id="portfolio")
         self.assertFalse(other["customized"])
-        self.assertEqual(["attention", "accounts", "overview", "quality"], other["layout"]["sections"])
+        self.assertEqual(
+            ["attention", "projection", "accounts", "overview", "quality"],
+            other["layout"]["sections"],
+        )
 
 
 class TimeEntryCategoryTests(unittest.TestCase):

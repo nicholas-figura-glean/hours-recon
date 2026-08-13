@@ -31,6 +31,14 @@ from .notifications import (
     source_note_from_meta,
 )
 from .reconcile import attach_attention, reconcile
+from .planning import build_brief, validate_suggestion
+from .catalog import attach_catalog
+from .projection import (
+    DEFAULT_WINDOW as PROJECTION_DEFAULT_WINDOW,
+    attach_projection,
+    portfolio_scenario_response,
+    scenario_response,
+)
 from .remediation_execution import build_execution_workspace
 from .remediation_store import QueueConflict, QueueError, QueueValidationError, RemediationStore
 from .rocketlane import RocketlaneClient
@@ -143,12 +151,25 @@ class ReconciliationService:
         # by an earlier build never renders an empty hero or attention list.
         attach_attention(result)
         attach_consumption(result)
+        # Depends on the allocated hours above, so it is attached after them and
+        # written under separate keys. Idempotent, so a cached report gains the
+        # projection on read instead of rendering an empty panel.
+        attach_projection(result)
+        # Names what the remaining hours are supposed to buy. Read-only and
+        # independent of the reconciled totals: it compares delivered time to
+        # the published Adoption OS shape and never adjusts hours.
+        attach_catalog(result)
         result.setdefault("meta", {})["freshness"] = describe_freshness(
             result.get("meta", {}), report_date=business_today(self.settings["timezone"]),
         )
         self._attach_remediation(result)
         result["notifications"] = self.notification_summary(result)
         result["layout"] = self.layout_preference()
+        # Suggestions are read-only here; each is flagged stale when the report
+        # has moved past the brief it was planned against.
+        result["plan_suggestions"] = self.plan_suggestions(
+            (result.get("projection") or {}).get("as_of")
+        )
         return result
 
     def _downgrade_stale_cached_governance(self, result: Dict[str, Any]) -> None:
@@ -781,6 +802,166 @@ class ReconciliationService:
         )
         self.reload()
         return result
+
+    # ---------- Burn-down projection ----------
+
+    def projection_scenario(
+        self,
+        *,
+        account_id: str,
+        window: str = PROJECTION_DEFAULT_WINDOW,
+        weekly_hours: Optional[float] = None,
+        target_date: Optional[date] = None,
+    ) -> Dict[str, Any]:
+        """Recompute one account's scenarios from caller-supplied inputs.
+
+        Reads the cached report rather than refreshing: a scenario question is
+        about the hours already on the page, and re-pulling the sources on every
+        slider movement would be both slow and misleading.
+        """
+        result = scenario_response(
+            self._data or {},
+            account_id=str(account_id),
+            window=window,
+            target_date=target_date,
+            capacity_weekly_hours=weekly_hours,
+        )
+        if result is None:
+            raise QueueValidationError(f"No account {account_id!r} in the current report.")
+        return result
+
+    def catalog_view(self, *, account_id: str = "") -> Dict[str, Any]:
+        """Adoption OS shape versus delivered time, pooled or for one account.
+
+        Read-only. It reports against a recommended shape, so it never adjusts
+        sold, billed, remaining, or at-risk hours.
+        """
+        report = self.data
+        if not account_id:
+            return {
+                "portfolio": report.get("catalog") or {"available": False},
+                "accounts": [{
+                    "account_id": account.get("id"),
+                    "account_name": account.get("name"),
+                    **(account.get("catalog") or {"available": False}),
+                } for account in report.get("accounts") or []],
+            }
+        for account in report.get("accounts") or []:
+            if str(account.get("id")) == str(account_id):
+                return {
+                    "account_id": account.get("id"),
+                    "account_name": account.get("name"),
+                    **(account.get("catalog") or {"available": False}),
+                }
+        raise QueueValidationError(f"No account '{account_id}' in this report.")
+
+    def projection_portfolio(
+        self,
+        *,
+        window: str = PROJECTION_DEFAULT_WINDOW,
+        weekly_hours: Optional[float] = None,
+        target_date: Optional[date] = None,
+    ) -> Dict[str, Any]:
+        """Recompute the pooled portfolio plan from caller-supplied inputs."""
+        return portfolio_scenario_response(
+            self._data or {},
+            window=window,
+            target_date=target_date,
+            capacity_weekly_hours=weekly_hours,
+        )
+
+    # ---------- Plan suggestions ----------
+
+    def planning_brief(
+        self,
+        *,
+        window: str = PROJECTION_DEFAULT_WINDOW,
+        weekly_hours: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Deterministic brief for Glean Pi to plan against.
+
+        Contains only reconciled facts. No model output enters the local process
+        through this path; suggestions arrive separately and are validated
+        against the brief they claim to answer.
+        """
+        return build_brief(self.data, window=window, capacity_weekly_hours=weekly_hours)
+
+    def record_planning_suggestions(
+        self,
+        *,
+        brief_digest: str,
+        sessions: Sequence[Mapping[str, Any]],
+        source: str = "glean_pi",
+        window: str = PROJECTION_DEFAULT_WINDOW,
+        weekly_hours: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Store reviewed-pending suggestions after validating them.
+
+        The submitted digest must match a brief rebuilt from the current report.
+        A plan written against stale hours is rejected outright rather than shown
+        beside numbers it never saw, and every session must cite a real package
+        it cannot overdraw.
+        """
+        brief = self.planning_brief(window=window, weekly_hours=weekly_hours)
+        if str(brief_digest) != brief["digest"]:
+            raise QueueValidationError(
+                "Planning brief is stale: rebuild the brief and re-plan "
+                f"(submitted {brief_digest!r}, current {brief['digest']!r})."
+            )
+        problems = validate_suggestion(brief, {"sessions": list(sessions)})
+        if problems:
+            raise QueueValidationError("; ".join(problems))
+        names = {item["account_id"]: item["account_name"] for item in brief["accounts"]}
+        if not self.remediation_store:
+            raise QueueValidationError("Plan suggestions require the local remediation database.")
+        enriched = [
+            {**dict(session), "account_name": names.get(str(session.get("account_id") or ""), "")}
+            for session in sessions
+        ]
+        result = self.remediation_store.replace_planning_suggestions(
+            scope_id=self._active_scope_id(),
+            portfolio_id=self._active_portfolio_id(),
+            brief_digest=brief["digest"],
+            brief_as_of=brief["as_of"],
+            sessions=enriched,
+            source=str(source),
+        )
+        return {**result, "suggestions": self.plan_suggestions(brief["as_of"])}
+
+    def plan_suggestions(self, as_of: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Stored suggestions, each marked stale when the hours have moved on.
+
+        ``as_of`` is supplied by the caller because the cached report has no
+        projection attached yet; reading it from there would silently compare
+        against an empty string and report every suggestion as current.
+        """
+        current = str(as_of or "")
+        if not self.remediation_store:
+            return []
+        try:
+            rows = self.remediation_store.planning_suggestions(
+                scope_id=self._active_scope_id(),
+                portfolio_id=self._active_portfolio_id(),
+            )
+        except Exception:
+            # A suggestion panel must never take the dashboard down with it.
+            return []
+        for row in rows:
+            row["stale"] = bool(current) and str(row.get("brief_as_of") or "") != current
+        return rows
+
+    def decide_plan_suggestion(self, *, suggestion_id: str, status: str, actor: Optional[str] = None) -> Dict[str, Any]:
+        if not self.remediation_store:
+            raise QueueValidationError("Plan suggestions require the local remediation database.")
+        result = self.remediation_store.decide_planning_suggestion(
+            scope_id=self._active_scope_id(),
+            portfolio_id=self._active_portfolio_id(),
+            suggestion_id=suggestion_id,
+            status=status,
+            actor=actor or self._exclusion_actor(),
+        )
+        as_of = str((self._data.get("meta") or {}).get("as_of") or "") if self._data else ""
+        return {**result, "suggestions": self.plan_suggestions(as_of)}
 
     # ---------- Dashboard layout ----------
 
