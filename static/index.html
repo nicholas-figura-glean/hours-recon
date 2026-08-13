@@ -293,6 +293,14 @@
     .agenda-loss { padding: 7px 12px; font-size: 12px; color: var(--artifact-warning); border-top: 1px solid color-mix(in srgb, var(--artifact-warning) 30%, transparent); }
     .agenda-flag { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--artifact-warning); }
 
+    /* Concessions */
+    .concession-list { display: grid; gap: var(--artifact-space-2); }
+    .concession-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 12px; border: 1px dashed var(--artifact-border); border-radius: 8px; background: var(--artifact-surface-subtle); }
+    .concession-row strong { font-size: 13px; }
+    .concession-meta { color: var(--artifact-muted); font-size: 12px; display: block; margin-top: 2px; }
+    .concession-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+    .concession-form .field { margin: 0; }
+
     /* Controls + table */
     .controls { display: grid; grid-template-columns: minmax(200px, 1fr) 170px 180px auto; gap: var(--artifact-space-3); padding: var(--artifact-space-4); border-bottom: 1px solid var(--artifact-border); }
     .field { display: grid; gap: 5px; }
@@ -810,6 +818,21 @@
         </div>
       </div>
 
+      <div class="panel projection-panel" id="concessionPanel" style="margin-top: var(--artifact-space-4);" hidden>
+        <div class="panel-head">
+          <div><h2>Not being chased</h2><p class="source-note" id="concessionNote"></p></div>
+          <span class="pill" id="concessionPill"></span>
+        </div>
+        <div class="panel-body">
+          <div class="concession-form" id="concessionForm" hidden>
+            <div class="field"><label for="concessionReason">Why stop chasing these hours?</label><input id="concessionReason" type="text" maxlength="500" placeholder="e.g. 12x lift needed; moving to a renewal conversation"></div>
+            <button class="button secondary" type="button" data-action="concede">Stop chasing</button>
+          </div>
+          <div class="concession-list" id="concessionList" style="margin-top: var(--artifact-space-3);"></div>
+          <p class="catalog-note" id="concessionCaveat" style="margin-top: var(--artifact-space-3);"></p>
+        </div>
+      </div>
+
       <div class="panel projection-panel" id="planSuggestionsPanel" style="margin-top: var(--artifact-space-4);" hidden>
         <div class="panel-head">
           <div><h2>Suggested plan</h2><p class="source-note" id="planSuggestionsNote"></p></div>
@@ -1101,6 +1124,7 @@
       renderCatalog();
       renderDelivery();
       loadAgenda();
+      renderConcessions();
       renderPlanSuggestions();
       renderAccounts();
       renderRiskBars();
@@ -1435,6 +1459,7 @@
       // capacity inputs, so it is refreshed before any scenario fetch.
       renderCatalog();
       renderDelivery();
+      renderConcessions();
       if (state.projection.window === '8w' && state.projection.weeklyHours === '' && !state.projection.targetDate) {
         renderProjection();
         return;
@@ -1645,8 +1670,10 @@
     // should buy, and who has delivered there. Portfolio-level by nature, since
     // the whole point is sequencing clients against each other.
     async function loadAgenda() {
-      const panel = $('#agendaPanel');
-      if (state.projection.mode !== 'portfolio') { panel.hidden = true; return; }
+      // Always fetches, regardless of the current mode. Early-returning here left
+      // the agenda holding pre-concession data: conceding in client mode skipped
+      // the fetch, and switching back to portfolio then re-rendered a stale plan.
+      // Visibility is renderAgenda's job.
       const params = new URLSearchParams();
       if (state.agenda.weeklyHours !== '') params.set('weekly_hours', state.agenda.weeklyHours);
       if (state.agenda.maxPerAccount !== '') params.set('max_per_account', state.agenda.maxPerAccount);
@@ -1658,7 +1685,7 @@
         state.agenda.data = agenda;
         renderAgenda();
       } catch (error) {
-        panel.hidden = true;
+        $('#agendaPanel').hidden = true;
         setError(error.message);
       }
     }
@@ -1725,6 +1752,85 @@
       state.agenda.timer = setTimeout(loadAgenda, 250);
     }
 
+    /* ---------- Concessions ---------- */
+    // Conceding is a decision about attention, not accounting. The conceded hours
+    // stay in at-risk and every reconciled total; only planning views skip them.
+    function renderConcessions() {
+      const panel = $('#concessionPanel');
+      const rows = state.data.concessions || [];
+      const portfolioMode = state.projection.mode === 'portfolio';
+      const account = portfolioMode ? null : (state.data.accounts || []).find(item => item.id === state.projection.accountId);
+      const canConcede = Boolean(account) && !account.conceded && Number(account.remaining_hours || 0) > 0;
+      // Cleared before any early return. Leaving the list populated behind a
+      // hidden panel meant a released concession still appeared in the DOM.
+      $('#concessionList').innerHTML = rows.map(row => `<div class="concession-row">
+        <div>
+          <strong>${escapeHtml(row.account_name || row.account_id)} · ${fmt(row.hours_at_concession)}h</strong>
+          <span class="concession-meta">${escapeHtml(row.reason)}</span>
+          <span class="concession-meta">Conceded ${escapeHtml(fmtDate(String(row.created_at).slice(0, 10)))} by ${escapeHtml(row.created_by || 'unknown')}${row.first_deadline ? ` · expires ${escapeHtml(fmtDate(row.first_deadline))}` : ''}</span>
+        </div>
+        <button class="button tiny secondary" type="button" data-action="release-concession" data-account-id="${escapeHtml(row.account_id)}">Chase again</button>
+      </div>`).join('');
+      if (!rows.length && !canConcede) { panel.hidden = true; return; }
+      panel.hidden = false;
+
+      $('#concessionPill').textContent = rows.length ? plural(rows.length, 'client') : 'none';
+      $('#concessionNote').textContent = portfolioMode
+        ? 'Excluded from the weekly agenda. Still counted in at-risk hours.'
+        : 'A concession removes a client from the plan, not from the numbers.';
+
+      const form = $('#concessionForm');
+      form.hidden = !canConcede;
+      if (canConcede) {
+        form.querySelector('button').dataset.accountId = account.id;
+        form.querySelector('label').textContent = `Why stop chasing ${account.name}'s ${fmt(account.remaining_hours)}h?`;
+      }
+
+      const total = rows.reduce((sum, row) => sum + Number(row.hours_at_concession || 0), 0);
+      $('#concessionCaveat').textContent = rows.length
+        ? `${fmt(total)}h are not being chased. These hours remain in at-risk and in every reported total — conceding changes where attention goes, not what is owed.`
+        : 'Nothing is being written off.';
+    }
+
+    async function concedeAccount(button) {
+      const accountId = button.dataset.accountId;
+      const reason = $('#concessionReason').value.trim();
+      if (!reason) { setError('A concession needs a reason.'); return; }
+      await concessionRequest(button, `/api/concessions/${encodeURIComponent(accountId)}/concede`, { reason });
+      $('#concessionReason').value = '';
+    }
+
+    async function releaseConcession(button) {
+      await concessionRequest(button, `/api/concessions/${encodeURIComponent(button.dataset.accountId)}/release`, {});
+    }
+
+    async function concessionRequest(button, url, body) {
+      button.disabled = true;
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '',
+          },
+          body: JSON.stringify(body),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not update the plan (${response.status})`);
+        state.data.concessions = result.concessions || [];
+        const conceded = new Set(state.data.concessions.map(row => row.account_id));
+        (state.data.accounts || []).forEach(item => { item.conceded = conceded.has(item.id); });
+        renderConcessions();
+        // The agenda's schedule and its loss figure both change, so it is refetched.
+        loadAgenda();
+        announce('Plan updated.');
+      } catch (error) {
+        setError(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function setProjectionMode(mode, accountId) {
       state.projection.mode = mode === 'client' ? 'client' : 'portfolio';
       if (accountId) state.projection.accountId = String(accountId);
@@ -1732,6 +1838,7 @@
       renderCatalog();
       renderDelivery();
       renderAgenda();
+      renderConcessions();
       // A custom capacity or target date must survive the mode switch, so the
       // question the reader was asking is re-answered against the new scope.
       if (state.projection.window !== '8w' || state.projection.weeklyHours !== '' || state.projection.targetDate) {
@@ -3121,6 +3228,8 @@
       'projection-mode': button => setProjectionMode(button.dataset.projectionMode),
       'projection-drill': button => setProjectionMode('client', button.dataset.accountId),
       'plan-decide': button => decidePlanSuggestion(button),
+      'concede': button => concedeAccount(button),
+      'release-concession': button => releaseConcession(button),
     };
 
     document.addEventListener('click', event => {

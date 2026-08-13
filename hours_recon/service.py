@@ -172,6 +172,10 @@ class ReconciliationService:
         # Who delivers the hours. Reads the pooled weekly requirement from the
         # projection above to reframe it as a personal share.
         attach_delivery(result)
+        result["concessions"] = self.concessions()
+        conceded = {row["account_id"] for row in result["concessions"]}
+        for account in result.get("accounts") or []:
+            account["conceded"] = str(account.get("id")) in conceded
         result["notifications"] = self.notification_summary(result)
         result["layout"] = self.layout_preference()
         # Suggestions are read-only here; each is flagged stale when the report
@@ -839,6 +843,58 @@ class ReconciliationService:
             raise QueueValidationError(f"No account {account_id!r} in the current report.")
         return result
 
+    def concessions(self) -> List[Dict[str, Any]]:
+        """Accounts the operator has decided not to chase. Never fails the page."""
+        if not self.remediation_store:
+            return []
+        try:
+            return self.remediation_store.concessions(
+                scope_id=self._active_scope_id(), portfolio_id=self._active_portfolio_id(),
+            )
+        except Exception:
+            return []
+
+    def concede_account(self, *, account_id: str, reason: str, actor: Optional[str] = None) -> Dict[str, Any]:
+        """Stop planning an account's remaining hours.
+
+        The conceded hours stay in at_risk_hours and every reconciled total. A
+        concession is a decision about attention, not an adjustment to the books;
+        letting it reduce a reported loss would make this a tool for hiding bad
+        news.
+        """
+        if not self.remediation_store:
+            raise QueueValidationError("Concessions require the local remediation database.")
+        report = self.data
+        account = next(
+            (item for item in report.get("accounts") or [] if str(item.get("id")) == str(account_id)),
+            None,
+        )
+        if not account:
+            raise QueueValidationError(f"No account '{account_id}' in this report.")
+        projection = account.get("projection") or {}
+        self.remediation_store.concede_account(
+            scope_id=self._active_scope_id(report),
+            portfolio_id=self._active_portfolio_id(report),
+            account_id=str(account.get("id")),
+            account_name=str(account.get("name") or ""),
+            reason=reason,
+            hours_at_concession=float(account.get("remaining_hours") or 0),
+            first_deadline=projection.get("first_deadline"),
+            actor=actor,
+        )
+        return {"concessions": self.concessions()}
+
+    def release_concession(self, *, account_id: str, actor: Optional[str] = None) -> Dict[str, Any]:
+        if not self.remediation_store:
+            raise QueueValidationError("Concessions require the local remediation database.")
+        self.remediation_store.release_concession(
+            scope_id=self._active_scope_id(),
+            portfolio_id=self._active_portfolio_id(),
+            account_id=str(account_id),
+            actor=actor,
+        )
+        return {"concessions": self.concessions()}
+
     def agenda_view(
         self,
         *,
@@ -856,6 +912,9 @@ class ReconciliationService:
             weekly_hours=weekly_hours,
             weeks=weeks,
             max_per_account=max_per_account,
+            # Planning view: a conceded account is deliberately not scheduled.
+            # The reconciled totals still count its hours as at risk.
+            conceded_account_ids=[row["account_id"] for row in self.concessions()],
         )
 
     def delivery_view(self, *, account_id: str = "") -> Dict[str, Any]:

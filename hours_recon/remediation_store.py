@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from .evidence import TIER_RANK
 from .remediation import METRIC_FIELDS, PRIORITY_RANK, build_workstreams, format_slack_followup
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 ACTIVE_WORKSTREAM_STATUSES = {"open", "acknowledged", "in_progress", "pending_validation", "snoozed"}
 
 # Rocketlane-independent notification vocabulary. Crossing rows are the durable
@@ -75,7 +75,7 @@ class RemediationStore:
         connection = self._connect()
         try:
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version not in {0, 1, 2, 3, 4, 5, 6, SCHEMA_VERSION}:
+            if version not in {0, 1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION}:
                 raise QueueError(f"Unsupported remediation database schema version {version}.")
             if version == 1:
                 # The workstream planner intentionally starts clean: v1 cases had no
@@ -261,10 +261,10 @@ class RemediationStore:
                 "slack_message_sha256", "execution_plan_json", "execution_path_id",
                 "execution_prepared_at", "mcp_request_copied_at",
             ):
-                if version in {2, 4, 5, 6, SCHEMA_VERSION} and column not in workstream_columns:
+                if version in {2, 4, 5, 6, 7, SCHEMA_VERSION} and column not in workstream_columns:
                     connection.execute(f"ALTER TABLE workstreams ADD COLUMN {column} TEXT")
             instance_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(instances)").fetchall()}
-            if version in {2, 4, 5, 6, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
+            if version in {2, 4, 5, 6, 7, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
                 connection.execute("ALTER TABLE instances ADD COLUMN last_governed_tier TEXT")
             connection.executescript(
                 """
@@ -481,7 +481,33 @@ class RemediationStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_planning_suggestions_scope
                     ON planning_suggestions(scope_id, portfolio_id, status, scheduled_for);
-                PRAGMA user_version = 7;
+                -- Conceded accounts: hours the operator has decided not to chase.
+                -- Deliberately a planning decision only. The conceded hours stay in
+                -- at_risk_hours and every reconciled total, because letting a
+                -- concession reduce a reported loss would turn this dashboard into
+                -- a way to make bad news disappear. Planning views exclude them;
+                -- accounting views never do.
+                CREATE TABLE IF NOT EXISTS concessions (
+                    id TEXT PRIMARY KEY,
+                    scope_id TEXT NOT NULL,
+                    portfolio_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    account_name TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    hours_at_concession REAL NOT NULL,
+                    first_deadline TEXT,
+                    created_at TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    released_at TEXT,
+                    released_by TEXT,
+                    version INTEGER NOT NULL DEFAULT 1
+                );
+                -- One active concession per account per scope. A released one keeps
+                -- its row so the decision history survives.
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_concessions_active
+                    ON concessions(scope_id, portfolio_id, account_id)
+                    WHERE released_at IS NULL;
+                PRAGMA user_version = 8;
                 """
             )
             connection.commit()
@@ -1375,6 +1401,124 @@ class RemediationStore:
             "skipped_already_decided": skipped,
             "brief_digest": str(brief_digest),
         }
+
+    # ---------- Concessions ----------
+
+    def concessions(self, *, scope_id: str, portfolio_id: str, include_released: bool = False) -> List[Dict[str, Any]]:
+        """Accounts the operator has decided not to chase."""
+        clause = "" if include_released else " AND released_at IS NULL"
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                f"""
+                SELECT * FROM concessions
+                WHERE scope_id=? AND portfolio_id=?{clause}
+                ORDER BY created_at DESC
+                """,
+                (str(scope_id), str(portfolio_id)),
+            ).fetchall()
+        finally:
+            connection.close()
+        return [{
+            "id": row["id"],
+            "account_id": row["account_id"],
+            "account_name": row["account_name"],
+            "reason": row["reason"],
+            "hours_at_concession": row["hours_at_concession"],
+            "first_deadline": row["first_deadline"],
+            "created_at": row["created_at"],
+            "created_by": row["created_by"],
+            "released_at": row["released_at"],
+            "released_by": row["released_by"],
+            "active": row["released_at"] is None,
+        } for row in rows]
+
+    def concede_account(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        account_id: str,
+        account_name: str,
+        reason: str,
+        hours_at_concession: float,
+        first_deadline: Optional[str] = None,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Record a decision to stop chasing an account's remaining hours.
+
+        A reason is mandatory. A concession without one is indistinguishable from
+        forgetting about the account, which is the behaviour this exists to
+        replace.
+        """
+        text = str(reason or "").strip()
+        if not text:
+            raise QueueValidationError("A concession needs a reason.")
+        if len(text) > 500:
+            raise QueueValidationError("Concession reason is too long (max 500 characters).")
+        if not str(account_id or "").strip():
+            raise QueueValidationError("A concession needs an account.")
+        now = _utc_now()
+        connection = self._connect()
+        try:
+            with connection:
+                existing = connection.execute(
+                    """
+                    SELECT id FROM concessions
+                    WHERE scope_id=? AND portfolio_id=? AND account_id=? AND released_at IS NULL
+                    """,
+                    (str(scope_id), str(portfolio_id), str(account_id)),
+                ).fetchone()
+                if existing:
+                    raise QueueValidationError(f"Account '{account_id}' is already conceded.")
+                identifier = f"concede-{sha256(f'{scope_id}|{portfolio_id}|{account_id}|{now}'.encode('utf-8')).hexdigest()[:12]}"
+                connection.execute(
+                    """
+                    INSERT INTO concessions (
+                        id, scope_id, portfolio_id, account_id, account_name, reason,
+                        hours_at_concession, first_deadline, created_at, created_by
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        identifier, str(scope_id), str(portfolio_id), str(account_id),
+                        str(account_name or ""), text, float(hours_at_concession or 0),
+                        str(first_deadline) if first_deadline else None, now,
+                        str(actor or "hours_recon"),
+                    ),
+                )
+                # No entry in the workstream event log: that table is keyed by
+                # workstream fingerprint and a concession is not a workstream.
+                # This table is its own audit trail — who conceded, when, why,
+                # and released rows are retained rather than deleted.
+        finally:
+            connection.close()
+        return {"conceded": True, "account_id": str(account_id), "reason": text}
+
+    def release_concession(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        account_id: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Put a conceded account back into the plan."""
+        now = _utc_now()
+        connection = self._connect()
+        try:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    UPDATE concessions SET released_at=?, released_by=?, version=version+1
+                    WHERE scope_id=? AND portfolio_id=? AND account_id=? AND released_at IS NULL
+                    """,
+                    (now, str(actor or "hours_recon"), str(scope_id), str(portfolio_id), str(account_id)),
+                )
+                if not cursor.rowcount:
+                    raise QueueValidationError(f"Account '{account_id}' is not conceded.")
+        finally:
+            connection.close()
+        return {"conceded": False, "account_id": str(account_id)}
 
     def planning_suggestions(self, *, scope_id: str, portfolio_id: str) -> List[Dict[str, Any]]:
         connection = self._connect()

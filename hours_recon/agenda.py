@@ -160,6 +160,7 @@ def build_agenda(
     weekly_hours: Optional[float] = None,
     weeks: int = DEFAULT_WEEKS,
     max_per_account: Optional[float] = None,
+    conceded_account_ids: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     """Dated weekly plan for the pooled portfolio.
 
@@ -175,14 +176,21 @@ def build_agenda(
         except (TypeError, ValueError):
             as_of = date.today()
 
+    conceded = {str(item) for item in (conceded_account_ids or ())}
     accounts = report.get("accounts") or []
-    packages = portfolio_packages(accounts, as_of)
+    # A conceded account is excluded from the plan, never from the accounting.
+    # Its hours remain in at_risk_hours and every reconciled total; this view
+    # simply stops spending attention on them.
+    schedulable = [item for item in accounts if str(item.get("id")) not in conceded]
+    packages = portfolio_packages(schedulable, as_of)
     if not packages:
         return {
             "available": False,
-            "reason": "no_burnable_packages",
+            "reason": "all_conceded" if conceded else "no_burnable_packages",
             "as_of": as_of.isoformat(),
             "weeks": [],
+            "conceded_hours": _round(sum(float(item.get("remaining_hours") or 0) for item in accounts
+                                         if str(item.get("id")) in conceded)),
         }
 
     required, _ = required_weekly_hours(packages, as_of)
@@ -201,6 +209,11 @@ def build_agenda(
     week_cap = max(1, min(int(weeks or DEFAULT_WEEKS), MAX_WEEKS))
     balances = {package["id"]: float(package["remaining_hours"]) for package in packages}
     context = _context(report)
+    conceded_rows = [{
+        "account_id": str(item.get("id")),
+        "account_name": str(item.get("name") or ""),
+        "hours": _round(float(item.get("remaining_hours") or 0)),
+    } for item in accounts if str(item.get("id")) in conceded]
 
     buckets = _allocate(packages, balances, as_of, horizon_end, float(capacity), max_per_account)
     rows: List[Dict[str, Any]] = []
@@ -274,8 +287,13 @@ def build_agenda(
         # optimal, operationally unlikely, so it is counted rather than hidden.
         "single_account_weeks": sum(1 for row in rows if row["account_count"] == 1 and row["planned_hours"] > 0),
         "beyond_horizon": unserved,
+        "conceded": sorted(conceded_rows, key=lambda item: (-item["hours"], item["account_name"])),
+        "conceded_hours": _round(sum(item["hours"] for item in conceded_rows)),
         "weeks": rows,
-        "headline": _headline(rows, basis, float(capacity), required, _round(lost_total)),
+        "headline": _headline(
+            rows, basis, float(capacity), required, _round(lost_total),
+            _round(sum(item["hours"] for item in conceded_rows)),
+        ),
     }
 
 
@@ -285,6 +303,7 @@ def _headline(
     capacity: float,
     required: Optional[float],
     lost_total: float,
+    conceded_hours: float = 0.0,
 ) -> str:
     if not rows:
         return "Nothing left to schedule."
@@ -293,11 +312,14 @@ def _headline(
         f"{item['account_name']} {item['hours']:g}h" for item in (first.get("sessions") or [])[:3]
     )
     opening = f"Week of {first['week_start']}: {lead}." if lead else f"Week of {first['week_start']}."
+    # Conceded hours are always stated next to the loss. Excluding an account
+    # from the plan makes this number look better, and a headline that quietly
+    # banked that improvement would turn conceding into a way to hide a loss.
+    conceded = f" {conceded_hours:g}h conceded and excluded from this plan." if conceded_hours > 0 else ""
     if basis == "required" and lost_total <= 0:
-        return f"{opening} At {capacity:g}h/week nothing expires unused."
-    # Loss is stated over the whole run, so a cliff beyond the visible weeks is
-    # never silently omitted.
-    tail = f" {lost_total:g}h expire unused overall." if lost_total > 0 else " Nothing expires unused."
+        return f"{opening} At {capacity:g}h/week nothing else expires unused.{conceded}" if conceded \
+            else f"{opening} At {capacity:g}h/week nothing expires unused."
+    tail = f" {lost_total:g}h expire unused overall." if lost_total > 0 else " Nothing else expires unused."
     if required and abs(capacity - required) > 0.005:
-        return f"{opening} This is {capacity:g}h/week against {required:g}h/week needed.{tail}"
-    return f"{opening}{tail}"
+        return f"{opening} This is {capacity:g}h/week against {required:g}h/week needed.{tail}{conceded}"
+    return f"{opening}{tail}{conceded}"

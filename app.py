@@ -257,6 +257,33 @@ class HoursReconHandler(BaseHTTPRequestHandler):
                 })
             return
         source_queue_match = re.fullmatch(r"/api/remediation/workstreams/(hrw2_[a-f0-9]{64})/source/queue", path)
+        if path.startswith("/api/concessions/") and path.endswith(("/concede", "/release")):
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            parts = [piece for piece in path.split("/") if piece]
+            account_id = parts[2] if len(parts) > 3 else ""
+            action = parts[-1]
+            try:
+                if action == "concede":
+                    # Only concede carries a body. Reading one for release raised
+                    # "body is missing" outside the handler and crashed the request
+                    # instead of answering it.
+                    body = self._read_json_body()
+                    result = self.service.concede_account(
+                        account_id=account_id,
+                        reason=str((body or {}).get("reason") or ""),
+                        actor=self.service.settings.get("requester_email") or "dashboard",
+                    )
+                else:
+                    result = self.service.release_concession(
+                        account_id=account_id,
+                        actor=self.service.settings.get("requester_email") or "dashboard",
+                    )
+                self._json(200, result)
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
         if path == "/api/planning/suggestions":
             # Model-authored input crossing into the local process. It is
             # token-guarded, size-capped, and validated against a freshly rebuilt

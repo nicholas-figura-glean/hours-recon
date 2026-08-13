@@ -30,6 +30,7 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Maps remaining hours onto the named Adoption OS activities for the package size, so "43 hours left" becomes the specific workshops and programmes the account has not received.
 - Attributes delivered hours to the people who logged them, reframing the pooled weekly requirement as a personal share plus brokering, and flagging at-risk accounts with no AIOM time at all.
 - Turns the binding deadline into a dated weekly agenda naming the client, the hours, the Adoption OS phase those hours serve, and who has delivered there before.
+- Records an explicit, reasoned decision to stop chasing an account, which removes it from the plan without removing its hours from a single reported total.
 
 ## Requirements
 
@@ -495,6 +496,22 @@ Uncapped earliest-deadline-first will schedule an entire week onto one client, w
 It is **off by default**, deliberately. The default agenda must reproduce the projection panel exactly, and any cap diverges from it: displaced hours can only increase loss, never reduce it, which a test pins. On this portfolio, capping at 2h per client per week raises projected loss from 67.9h to 80.5h at 4h/week — the real cost of a plan a client can actually accept. The UI labels the divergence whenever a cap is set, and counts single-client weeks when one is not.
 
 `GET /api/agenda` accepts `weekly_hours`, `max_per_account`, and `weeks`. The agenda is computed on request and never attached to the report, so it cannot affect any reported total.
+
+## Conceding an account
+
+Some hours are not recoverable. An account needing a 12x lift in pace with eleven weeks left is not a scheduling problem, and a dashboard that keeps listing it every week trains its reader to ignore the list. A concession records the decision to stop chasing those hours, with a mandatory reason.
+
+**A concession is a decision about attention, never about accounting.** The conceded hours stay in `at_risk_hours`, in `remaining_hours`, in the attention list, and in every reconciled total. Only planning views skip them. This boundary is the whole design: if conceding could reduce a reported loss, the dashboard would become a tool for making bad news disappear, and a test asserts the reconciled hours are untouched.
+
+Consequences of a concession:
+
+- The weekly agenda stops scheduling the account, and its required rate drops to what is still being chased. On the current portfolio, conceding Golden Gate takes the requirement from 8.27 to 5.24 h/week — which is the honest value of the decision.
+- The agenda's loss figure falls, so `conceded_hours` is always reported beside it and named in the headline ("24.9h expire unused overall. 43h conceded and excluded from this plan."). Excluding an account improves the loss number, and a headline that banked that improvement silently would be lying by omission.
+- Every hour stays accounted for as delivered, lost, or conceded. A test asserts that sum equals the starting balance with and without concessions, because loss falling is not loss vanishing: capacity freed by a concession is redirected to the accounts still being chased.
+
+A reason is required; without one a concession is indistinguishable from forgetting about the account, which is the behaviour it replaces. Releasing a concession ("Chase again") puts the account straight back into the plan and retains the original row, so the decision history survives.
+
+Stored in the `concessions` table (schema v8) with a partial unique index allowing one active concession per account per scope. `POST /api/concessions/<account_id>/concede` (with a `reason`) and `.../release` both require the per-process action token.
 
 ## Calculation rules
 
