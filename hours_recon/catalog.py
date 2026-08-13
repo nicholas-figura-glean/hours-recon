@@ -134,6 +134,41 @@ def _hours(entry: Mapping[str, Any]) -> float:
         return 0.0
 
 
+def _mix(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Split delivered time into programme, overhead, and outside-template work.
+
+    The guardrail for the burn-down. Landing hours is easy if the hours go into
+    meetings, and a dashboard that only counts hours delivered would score that
+    as a win. The comparison is against the template's own overhead budget rather
+    than any opinion of mine: the scoping deck allocates roughly a tenth of a
+    package to "Meetings & Ad Hoc Support", so anything far above that is
+    overspending by the source's own standard.
+    """
+    overhead = next((row for row in rows if row["phase_id"] == "meetings_ad_hoc"), None)
+    external = next((row for row in rows if row["phase_id"] == "sa_technical"), None)
+    programme_rows = [row for row in rows if row["phase_id"] not in {"meetings_ad_hoc", "sa_technical"}]
+
+    delivered_total = sum(row["delivered_hours"] for row in rows)
+    recommended_total = sum(row["recommended_hours"] for row in rows)
+    overhead_hours = overhead["delivered_hours"] if overhead else 0.0
+    overhead_budget = overhead["recommended_hours"] if overhead else 0.0
+
+    share = (overhead_hours / delivered_total * 100) if delivered_total else 0.0
+    budget_share = (overhead_budget / recommended_total * 100) if recommended_total else 0.0
+    return {
+        "attributed_hours": round(delivered_total, 2),
+        "programme_hours": round(sum(row["delivered_hours"] for row in programme_rows), 2),
+        "overhead_hours": round(overhead_hours, 2),
+        "external_hours": round(external["delivered_hours"], 2) if external else 0.0,
+        "overhead_share_pct": round(share, 1),
+        "recommended_overhead_share_pct": round(budget_share, 1),
+        # None when there is nothing to compare against, so the UI can stay quiet
+        # rather than printing a ratio derived from zero.
+        "overhead_ratio": round(share / budget_share, 1) if budget_share and delivered_total else None,
+        "over_budget": bool(budget_share and share > budget_share),
+    }
+
+
 def analyze_account(
     account: Mapping[str, Any],
     *,
@@ -214,6 +249,7 @@ def analyze_account(
             for name, hours in sorted(unmapped.items(), key=lambda kv: (-kv[1], kv[0]))
         ],
         "unmapped_hours": round(sum(unmapped.values()), 2),
+        "mix": _mix(rows),
         **_quality_hours(counted),
         "headline": _headline(rows, plan, remaining),
         "provenance": (catalog.get("provenance") or {}).get("hour_allocations", {}),
@@ -313,6 +349,7 @@ def attach_catalog(report: Dict[str, Any], *, catalog: Optional[Mapping[str, Any
     report["catalog"] = {
         "available": bool(portfolio),
         "phases": portfolio,
+        "mix": _mix(portfolio),
         "accounts_analyzed": sum(1 for a in accounts if (a.get("catalog") or {}).get("available")),
         "unmapped_hours": round(sum((a.get("catalog") or {}).get("unmapped_hours") or 0 for a in accounts), 2),
         "off_template_hours": round(sum((a.get("catalog") or {}).get("off_template_hours") or 0 for a in accounts), 2),
@@ -324,4 +361,6 @@ def attach_catalog(report: Dict[str, Any], *, catalog: Optional[Mapping[str, Any
     )
     metrics["catalog_off_template_hours"] = report["catalog"]["off_template_hours"]
     metrics["catalog_unmapped_hours"] = report["catalog"]["unmapped_hours"]
+    metrics["catalog_overhead_share_pct"] = report["catalog"]["mix"]["overhead_share_pct"]
+    metrics["catalog_recommended_overhead_share_pct"] = report["catalog"]["mix"]["recommended_overhead_share_pct"]
     return report

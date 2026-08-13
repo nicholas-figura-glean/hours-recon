@@ -31,6 +31,7 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Attributes delivered hours to the people who logged them, reframing the pooled weekly requirement as a personal share plus brokering, and flagging at-risk accounts with no AIOM time at all.
 - Turns the binding deadline into a dated weekly agenda naming the client, the hours, the Adoption OS phase those hours serve, and who has delivered there before.
 - Records an explicit, reasoned decision to stop chasing an account, which removes it from the plan without removing its hours from a single reported total.
+- Guards the burn-down against its own incentive by showing what share of delivered hours went to meetings rather than programme work, judged against the template's own overhead budget.
 
 ## Requirements
 
@@ -512,6 +513,14 @@ Consequences of a concession:
 A reason is required; without one a concession is indistinguishable from forgetting about the account, which is the behaviour it replaces. Releasing a concession ("Chase again") puts the account straight back into the plan and retains the original row, so the decision history survives.
 
 Stored in the `concessions` table (schema v8) with a partial unique index allowing one active concession per account per scope. `POST /api/concessions/<account_id>/concede` (with a `reason`) and `.../release` both require the per-process action token.
+
+### The mix guardrail
+
+This dashboard measures hours landed. The cheapest way to hit that number is to book more calls, which is precisely the failure mode the AIOM role exists to prevent, so the catalog reports the split between programme work, meetings and ad hoc support, and work outside the template — sitting directly above the phase bars, next to the shape it distorts.
+
+The comparison is against the template's **own** overhead budget rather than any opinion: the scoping deck allocates roughly a tenth of a package to "Meetings & Ad Hoc Support". On the current portfolio, 42.2% of delivered hours went there against a budgeted 8.7% — 4.8x over — while Expand & Create Stickiness received 0.5 of 104 recommended hours. One account has spent 100% of its delivered time in meetings.
+
+Available as `catalog.mix` and `account.catalog.mix`, with `metrics.catalog_overhead_share_pct` and `metrics.catalog_recommended_overhead_share_pct`. `overhead_ratio` is `None` rather than a divide-by-zero when there is nothing to compare.
 
 ## Calculation rules
 

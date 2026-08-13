@@ -302,3 +302,70 @@ class AttachTests(unittest.TestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class MixGuardrailTests(unittest.TestCase):
+    """The guardrail on the burn-down: hours landed is not hours well spent."""
+
+    def test_the_split_separates_programme_overhead_and_outside_work(self):
+        account = _account(50, 20, [
+            _entry(6.0, "AIOM-Agent Building"),
+            _entry(4.0, "AIOM-Client Account Meetings"),
+            _entry(3.0, "SA-Technical Escalation (Billable)"),
+        ])
+        mix = analyze_account(account, catalog=CATALOG)["mix"]
+        self.assertEqual(13.0, mix["attributed_hours"])
+        self.assertEqual(6.0, mix["programme_hours"])
+        self.assertEqual(4.0, mix["overhead_hours"])
+        self.assertEqual(3.0, mix["external_hours"])
+
+    def test_overhead_is_judged_against_the_templates_own_budget(self):
+        # Not against an opinion: the scoping deck allocates 4 of a 50-hour
+        # package to meetings and ad hoc support.
+        account = _account(50, 20, [_entry(10.0, "AIOM-Client Account Meetings")])
+        mix = analyze_account(account, catalog=CATALOG)["mix"]
+        self.assertEqual(100.0, mix["overhead_share_pct"])
+        self.assertEqual(8.0, mix["recommended_overhead_share_pct"])
+        self.assertTrue(mix["over_budget"])
+        self.assertEqual(12.5, mix["overhead_ratio"])
+
+    def test_spending_inside_the_budget_is_not_flagged(self):
+        account = _account(50, 20, [
+            _entry(20.0, "AIOM-Agent Building"),
+            _entry(1.0, "AIOM-Client Account Meetings"),
+        ])
+        mix = analyze_account(account, catalog=CATALOG)["mix"]
+        self.assertFalse(mix["over_budget"])
+
+    def test_no_delivery_yields_no_ratio_rather_than_a_divide_by_zero(self):
+        mix = analyze_account(_account(50, 50, []), catalog=CATALOG)["mix"]
+        self.assertEqual(0.0, mix["attributed_hours"])
+        self.assertIsNone(mix["overhead_ratio"])
+        self.assertFalse(mix["over_budget"])
+
+    def test_the_split_covers_every_attributed_hour(self):
+        account = _account(50, 20, [
+            _entry(2.0, "AIOM-Account Planning"),
+            _entry(3.0, "AIOM-Agent Advisory"),
+            _entry(4.0, "AIOM-Client Account Meetings"),
+            _entry(5.0, "SA-Custom Connector Development (Billable)"),
+        ])
+        mix = analyze_account(account, catalog=CATALOG)["mix"]
+        self.assertAlmostEqual(
+            mix["attributed_hours"],
+            mix["programme_hours"] + mix["overhead_hours"] + mix["external_hours"], places=2,
+        )
+
+    def test_the_pooled_split_is_attached_with_metrics(self):
+        report = attach_catalog({
+            "meta": {"as_of": "2026-08-13"},
+            "accounts": [
+                _account(50, 20, [_entry(4.0, "AIOM-Client Account Meetings")], account_id="001A", name="A"),
+                _account(20, 10, [_entry(6.0, "AIOM-Agent Building")], account_id="001B", name="B"),
+            ],
+            "metrics": {},
+        })
+        self.assertEqual(4.0, report["catalog"]["mix"]["overhead_hours"])
+        self.assertEqual(6.0, report["catalog"]["mix"]["programme_hours"])
+        self.assertIn("catalog_overhead_share_pct", report["metrics"])
+        self.assertIn("catalog_recommended_overhead_share_pct", report["metrics"])

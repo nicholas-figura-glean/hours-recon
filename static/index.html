@@ -260,6 +260,15 @@
     .catalog-card-head strong { font-size: 13px; }
     .catalog-card ul { margin: 6px 0 0; padding-left: 18px; color: var(--artifact-muted); font-size: 12px; }
     .catalog-card li { margin: 1px 0; }
+    .mix-guard { margin-top: var(--artifact-space-3); padding: 10px 13px; border-radius: 8px; border: 1px solid var(--artifact-border-soft); background: var(--artifact-surface-subtle); font-size: 12px; }
+    .mix-guard.over { border-color: color-mix(in srgb, var(--artifact-warning) 45%, var(--artifact-border)); background: var(--artifact-warning-soft); }
+    .mix-guard strong { color: var(--artifact-text); }
+    .mix-bar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; margin-top: 7px; border: 1px solid var(--artifact-border-soft); }
+    .mix-bar span { display: block; height: 100%; }
+    .mix-programme { background: var(--artifact-healthy); }
+    .mix-overhead { background: var(--artifact-warning); }
+    .mix-external { background: color-mix(in srgb, var(--artifact-muted) 55%, transparent); }
+    .mix-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; color: var(--artifact-muted); font-size: 11px; }
 
     /* Delivery mix */
     .delivery-reframe { padding: 11px 13px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface-subtle); font-size: 13px; }
@@ -782,6 +791,7 @@
         </div>
         <div class="panel-body">
           <p class="catalog-note" id="catalogHeadline"></p>
+          <div class="mix-guard" id="catalogMix" hidden></div>
           <div class="catalog-bars" id="catalogBars" style="margin-top: var(--artifact-space-3);"></div>
           <div class="catalog-menu" id="catalogMenu" style="margin-top: var(--artifact-space-4);"></div>
           <p class="catalog-note" id="catalogCaveat" style="margin-top: var(--artifact-space-3);"></p>
@@ -1592,6 +1602,32 @@
               <ul>${item.activities.map(name => `<li>${escapeHtml(name)}</li>`).join('')}</ul>
             </article>`).join('')
           : '';
+      }
+
+      // The guardrail for the burn-down: landing hours is easy if the hours go
+      // into meetings, so the split sits next to the shape it distorts.
+      const mix = catalog.mix;
+      const guard = $('#catalogMix');
+      if (!mix || mix.attributed_hours <= 0) {
+        guard.hidden = true;
+      } else {
+        guard.hidden = false;
+        guard.className = `mix-guard ${mix.over_budget ? 'over' : ''}`;
+        const pct = value => (value / mix.attributed_hours) * 100;
+        const verdict = mix.overhead_ratio && mix.over_budget
+          ? `<strong>${fmt(mix.overhead_share_pct)}%</strong> of delivered hours went to meetings and ad hoc support, against the <strong>${fmt(mix.recommended_overhead_share_pct)}%</strong> the template budgets — ${fmt(mix.overhead_ratio)}× over.`
+          : `<strong>${fmt(mix.overhead_share_pct)}%</strong> of delivered hours went to meetings and ad hoc support, within the <strong>${fmt(mix.recommended_overhead_share_pct)}%</strong> the template budgets.`;
+        guard.innerHTML = `<span>${verdict}</span>
+          <div class="mix-bar" role="img" aria-label="${escapeHtml(String(fmt(mix.programme_hours)))} programme hours, ${escapeHtml(String(fmt(mix.overhead_hours)))} overhead hours, ${escapeHtml(String(fmt(mix.external_hours)))} outside the template">
+            <span class="mix-programme" style="width:${pct(mix.programme_hours)}%"></span>
+            <span class="mix-overhead" style="width:${pct(mix.overhead_hours)}%"></span>
+            <span class="mix-external" style="width:${pct(mix.external_hours)}%"></span>
+          </div>
+          <div class="mix-legend">
+            <span>Programme ${fmt(mix.programme_hours)}h</span>
+            <span>Meetings &amp; ad hoc ${fmt(mix.overhead_hours)}h</span>
+            <span>Outside template ${fmt(mix.external_hours)}h</span>
+          </div>`;
       }
 
       const caveats = [];
