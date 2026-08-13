@@ -55,33 +55,6 @@ def _next_phase(account: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _broker_candidate(account: Mapping[str, Any], self_email: str = "") -> Optional[Dict[str, Any]]:
-    """The person to ask for hours: most recent active deliverer, else the largest.
-
-    Recency beats volume here. Someone who delivered 20h a year ago is evidence
-    of a relationship, not of available capacity, and the delivery panel already
-    marks that difference. The requester is excluded: offering to ask yourself
-    for hours is not a handoff, it is a to-do, and the row already says so.
-    """
-    delivery = account.get("delivery") or {}
-    people = [
-        person for person in (delivery.get("people") or [])
-        if person.get("email") and str(person.get("email")).lower() != str(self_email or "").lower()
-    ]
-    if not people:
-        return None
-    active = [person for person in people if person.get("active")]
-    pool = active or people
-    best = max(pool, key=lambda person: (_num(person.get("hours")), str(person.get("name") or "")))
-    return {
-        "name": str(best.get("name") or best.get("email")),
-        "email": str(best.get("email")),
-        "hours": _num(best.get("hours")),
-        "active": bool(best.get("active")),
-        "days_since_last": best.get("days_since_last"),
-    }
-
-
 def _signals(account: Mapping[str, Any], phase: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
     projection = account.get("projection") or {}
     delivery = account.get("delivery") or {}
@@ -119,7 +92,6 @@ def _guidance(
     account: Mapping[str, Any],
     item: Mapping[str, Any],
     phase: Optional[Mapping[str, Any]],
-    broker: Optional[Mapping[str, Any]],
 ) -> str:
     projection = account.get("projection") or {}
     delivery = account.get("delivery") or {}
@@ -130,10 +102,9 @@ def _guidance(
     window = WINDOW_LABELS.get(str(projection.get("observed_window")), "the recent window")
     phase_text = phase["phase"] if phase else None
     start = f"Start {phase_text}" if phase_text else "Schedule the remaining hours"
-    # Name the person the row's own button would ask. Naming the largest-ever
-    # contributor while offering to message the most recent one is the kind of
-    # small inconsistency that makes a reader distrust the whole panel.
-    primary = (broker or {}).get("name") or str(delivery.get("primary_deliverer") or "")
+    # Prior contributors explain the source history but do not own the future
+    # burn. The currently assigned AIOM owns the account after a handoff, so the
+    # guidance never routes work back to someone merely because they logged time.
     never_self = bool(delivery.get("available") and delivery.get("no_self_delivery"))
 
     if account.get("conceded"):
@@ -145,16 +116,13 @@ def _guidance(
         )
     if never_self and (verdict == "no_signal" or observed <= 0):
         return (
-            f"Never worked by you, and nothing logged at all in {window}. "
-            f"{start} yourself, or ask {primary} to take it." if primary
-            else f"Never worked by you, and nothing logged at all in {window}. {start}."
+            f"Nothing has been logged in {window}. You own the remaining burn now — "
+            f"{start.lower()}."
         )
     if never_self:
         return (
-            f"{primary} delivers here and you never have. Needs {required}h/wk: broker it with "
-            f"{primary} or take {phase_text or 'the next phase'} yourself."
-            if primary else
-            f"No AIOM time has ever been logged here. Needs {required}h/wk — {start.lower()}."
+            f"Prior delivery was handed off. You own the remaining burn now: "
+            f"schedule {required}h/wk and start {phase_text or 'the next phase'}."
         )
     if verdict == "no_signal":
         return f"Nothing logged in {window}. Needs {required}h/wk from now, and {start.lower()}."
@@ -174,14 +142,12 @@ def enrich_attention(report: MutableMapping[str, Any]) -> MutableMapping[str, An
     reads all four.
     """
     accounts = {str(account.get("id")): account for account in report.get("accounts") or []}
-    self_email = str(((report.get("delivery") or {}).get("self_email")) or "")
     for item in report.get("attention") or []:
         account = accounts.get(str(item.get("account_id")))
         if not account:
             continue
         scheduling = item.get("kind") in _SCHEDULING_KINDS
         phase = _next_phase(account)
-        broker = _broker_candidate(account, self_email)
         projection = account.get("projection") or {}
         item["conceded"] = bool(account.get("conceded"))
         # Pace and phase chips describe scheduling. On an overage or unfunded-work
@@ -198,9 +164,11 @@ def enrich_attention(report: MutableMapping[str, Any]) -> MutableMapping[str, An
             and _num(account.get("remaining_hours")) > 0
             and scheduling
         )
-        item["broker"] = broker if scheduling else None
+        # Kept as a null compatibility field for older snapshots/frontends. A
+        # historical time-entry author is no longer treated as a future owner.
+        item["broker"] = None
         if scheduling:
-            item["action"] = _guidance(account, item, phase, broker)
+            item["action"] = _guidance(account, item, phase)
     _attach_focus_metrics(report)
     return report
 

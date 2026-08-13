@@ -74,7 +74,41 @@ Demo mode uses fictional data and is always labeled clearly in the dashboard.
 
 4. Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The dashboard labels the source as **MCP data**.
 
-Glean Pi owns the authenticated MCP session; the standalone Python server cannot inherit it. Therefore, a new external fetch is initiated from Pi. **Reload MCP snapshot** in the dashboard reprocesses the latest snapshot but does not call MCP itself.
+Glean Pi owns the authenticated MCP session; the standalone Python server cannot inherit it. Therefore, a new external fetch is initiated from Pi. **Reload snapshot** in the dashboard reprocesses the latest snapshot but does not call MCP itself.
+
+### Refresh from source
+
+**Refresh from source** performs a full refresh rather than only copying a command. Because this process holds no source credentials, it shells out to a command you configure:
+
+```dotenv
+HOURS_RECON_SOURCE_REFRESH_COMMAND=python3 scripts/hours_recon_request_refresh.py
+HOURS_RECON_SOURCE_REFRESH_TIMEOUT_SECONDS=1800
+HOURS_RECON_SOURCE_REFRESH_WAIT_SECONDS=1500
+HOURS_RECON_SOURCE_REFRESH_LOG_PATH=var/source_refresh.log
+```
+
+The configured default closes the credential gap without putting SaaS tokens in this process. There is no Pi CLI to invoke, so the button and the authenticated session are bridged through a request file:
+
+1. Pressing the button runs `scripts/hours_recon_request_refresh.py`, which records a pending request in `var/source_refresh_request.json` and then watches the snapshot's `retrieval_id`.
+2. The **Hours Recon source refresh** Pi automation runs every five minutes, notices a pending request, and executes the ordinary `hours-recon-refresh` skill with the authenticated Salesforce and Rocketlane sessions. With no pending request it exits immediately and does nothing.
+3. When a genuinely new snapshot is published, the script exits 0, the server re-imports, and the request is marked `completed`.
+
+A request older than 30 minutes is expired rather than serviced, because the operator is no longer waiting on it and an unrequested pull should never run.
+
+The command runs with the repository as its working directory and `HOURS_RECON_SOURCE_REFRESH=1` exported, so any replacement wrapper can select a non-interactive path. `POST /api/source-refresh` starts one job and requires the action token; `GET /api/source-refresh` is polled for status. A second press attaches to the running job instead of launching a competing pull.
+
+The button is deliberately hard to lie with:
+
+- **Unconfigured means unavailable.** With no command set, the button reverts to handing the phrase to Glean Pi rather than reporting a refresh that never ran.
+- **Exit code 0 is not proof of a pull.** Success additionally requires the snapshot on disk to change, so a no-op command is reported as a failure instead of restating stale hours as freshly verified.
+- **Corrections are re-applied, never skipped.** The job finishes through the ordinary import path, so saved outstanding-hours corrections land in the published totals, and the status message states how many hours they removed.
+- **A failure keeps the last good report.** Import errors, timeouts, and missing commands are surfaced verbatim while the previous corrected report stays on screen.
+
+### Corrections survive every republish
+
+An outstanding-hours correction is durable operator knowledge, so it is re-applied on every path that rebuilds the report: reloading the snapshot, restarting the process, and a full source refresh. Corrections are stored as reductions against the source balance, so newly billed or newly sold hours still move the working total; the correction itself is never silently dropped.
+
+If the correction store cannot be read, the refresh **fails closed** with `HoursAdjustmentsUnavailable` instead of publishing uncorrected source totals. Swallowing that error made a transient database lock look identical to the operator having cleared the correction.
 
 The app verifies that the snapshot's Salesforce requester email matches `HOURS_RECON_MCP_REQUESTER_EMAIL`; a prior user's snapshot or cached report is rejected rather than displayed. The snapshot publisher additionally refuses to replace the active file unless the new pull has complete coverage, today’s `through_date`, and a connector-verified scope matching `HOURS_RECON_REMEDIATION_SCOPE_ID`. Publication is atomic, so a failed or incomplete refresh leaves the active file unchanged. The snapshot and report cache under `var/` are ignored by Git and written with owner-only permissions. The report cache expires after 30 days by default. The remediation database is retained separately at `var/remediation.sqlite3` so workflow history survives report-cache expiry. A failed import leaves the last successful dataset visible and reports a redacted error reference.
 
@@ -419,6 +453,8 @@ Local data and workflow endpoints:
 - `GET /api/brokering/outbox?status=pending`
 - `POST /api/brokering/outbox/{outbox_id}/{claim|sent|uncertain|retry|cancel}`
 - `POST /api/refresh`
+- `GET /api/source-refresh`
+- `POST /api/source-refresh`
 
 Supported workstream actions include `acknowledge`, `start`, `resume`, `ready_for_validation`, `select_path`, `prepare_execution`, `record_mcp_request_copy`, `prepare_slack`, `record_slack_copy`, `snooze`, and `waive`.
 
@@ -606,7 +642,9 @@ hours_recon/remediation.py   Workstream grouping, identities, impact, and Slack 
 hours_recon/remediation_execution.py  MCP packets, source links, capability boundaries, and owner handoffs
 hours_recon/remediation_store.py  Private SQLite planner, source-action, and Slack outbox persistence
 hours_recon/service.py       Refresh, cache, governance, and planner orchestration
+hours_recon/source_refresh.py  Dashboard-triggered full source refresh via a local command
 scripts/hours_recon_source_outbox.py  Loopback source-action helper used by the Pi skill
+scripts/hours_recon_request_refresh.py  Queues a source refresh for the Pi automation and waits for publication
 scripts/hours_recon_planning.py  Loopback planning-brief and suggestion helper used by the Pi skill
 scripts/hours_recon_slack_outbox.py  Loopback Slack helper used by the Pi skill
 .glean/skills/hours-recon-source-execute/  Authenticated Salesforce/Rocketlane write playbook

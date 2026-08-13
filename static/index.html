@@ -223,8 +223,6 @@
     .ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px var(--artifact-space-3); border: 1px solid var(--artifact-border-soft); border-radius: var(--artifact-radius); }
     .ask-row.needs_review { border-color: color-mix(in srgb, var(--artifact-warning) 40%, var(--artifact-border)); background: var(--artifact-warning-soft); }
     .ask-row-meta { display: block; color: var(--artifact-muted); font-size: 12px; }
-    .field-wide { grid-column: 1 / -1; }
-    #askForm textarea { width: 100%; min-height: 190px; font: inherit; font-size: 13px; line-height: 1.5; padding: 10px; border-radius: var(--artifact-radius); border: 1px solid var(--artifact-border); background: var(--artifact-bg); color: var(--artifact-text); resize: vertical; }
 
     /* Burn-down planner */
     .projection-panel { overflow: hidden; }
@@ -1108,28 +1106,6 @@
     </form>
   </dialog>
 
-  <dialog class="prompt-dialog" id="askDialog" aria-labelledby="askTitle">
-    <form class="prompt-shell" id="askForm" method="dialog">
-      <div class="prompt-head">
-        <h2 id="askTitle">Ask for hours</h2>
-        <p id="askDescription"></p>
-      </div>
-      <div class="prompt-fields">
-        <div class="field"><label for="askRecipient">Send to</label><input id="askRecipient" type="text" placeholder="name, email, @handle, or #channel"></div>
-        <div class="field"><label for="askHours">Hours</label><input id="askHours" type="number" min="0.25" max="168" step="0.25"></div>
-        <div class="field"><label for="askWeek">Week starting</label><input id="askWeek" type="date"></div>
-        <div class="field field-wide"><label for="askMessage">Message</label><textarea id="askMessage" rows="10" spellcheck="true"></textarea></div>
-      </div>
-      <p class="source-note" id="askBasis"></p>
-      <p class="prompt-error" id="askError"></p>
-      <div class="prompt-actions">
-        <button class="button secondary" type="button" data-action="ask-cancel">Cancel</button>
-        <button class="button secondary" type="button" data-action="ask-copy">Copy instead</button>
-        <button class="button" type="button" data-action="ask-queue">Queue for Glean Pi</button>
-      </div>
-    </form>
-  </dialog>
-
   <dialog class="execution-dialog" id="executionDialog" aria-labelledby="executionTitle">
     <div class="execution-shell">
       <header class="execution-header">
@@ -1154,7 +1130,7 @@
       projection: { mode: 'portfolio', accountId: null, window: '8w', weeklyHours: '', targetDate: '', custom: null, portfolio: null, request: 0, timer: null },
       agenda: { weeklyHours: '', maxPerAccount: '', weeks: '8', data: null, timer: null, key: '' },
       filters: { search: '', risk: 'all', weeklyOnly: false, sort: 'risk' },
-      ask: null,
+      sourceRefresh: null,
       routing: false,
     };
 
@@ -1364,8 +1340,88 @@
       const external = $('#sourceRefreshButton');
       external.hidden = !copy.external;
       if (copy.external) {
-        external.dataset.command = freshness?.action_hint || 'Run Hours Recon MCP refresh';
-        external.title = `Copies “${external.dataset.command}” for Glean Pi, which owns the authenticated session.`;
+        const command = freshness?.action_hint || 'Run Hours Recon MCP refresh';
+        external.dataset.command = command;
+        // Two honest behaviours behind one button. When the server has a
+        // configured refresh command it runs a real pull; when it does not, the
+        // button must not imply it can, so it falls back to handing the command
+        // to Glean Pi rather than silently doing nothing.
+        const runnable = state.sourceRefresh?.available === true;
+        external.dataset.action = runnable ? 'source-refresh' : 'copy-command';
+        external.title = runnable
+          ? 'Runs a full source refresh, then re-imports with your saved hours corrections applied.'
+          : `Copies “${command}” for Glean Pi, which owns the authenticated session.`;
+      }
+    }
+
+    /* ---------- Refresh from source ----------
+       The local process holds no Salesforce or Rocketlane credentials, so a real
+       pull is performed by a configured local command and this code only starts
+       it, reports progress, and reloads once the server has re-imported. The
+       re-import applies saved outstanding-hours corrections, so the totals shown
+       afterwards are corrected totals, not raw source totals. */
+    async function loadSourceRefreshStatus() {
+      try {
+        const response = await fetch('/api/source-refresh', { cache: 'no-store' });
+        if (!response.ok) return null;
+        state.sourceRefresh = await response.json();
+        return state.sourceRefresh;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function sourceRefreshBusy(busy, text) {
+      const button = $('#sourceRefreshButton');
+      button.disabled = busy;
+      button.textContent = busy ? (text || 'Refreshing source…') : 'Refresh from source';
+      $('#syncChip').classList.toggle('loading', busy);
+    }
+
+    async function startSourceRefresh(button) {
+      setError('');
+      sourceRefreshBusy(true);
+      $('#commandFeedback').textContent = 'Starting a full source refresh. This can take a few minutes.';
+      try {
+        const response = await fetch('/api/source-refresh', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '',
+          },
+        });
+        const started = await response.json();
+        if (!response.ok) throw new Error(started.error || `Could not start the refresh (${response.status})`);
+        state.sourceRefresh = started;
+        await pollSourceRefresh();
+      } catch (error) {
+        sourceRefreshBusy(false);
+        setError(`${error.message} You are still seeing the last data that loaded successfully.`);
+        $('#commandFeedback').textContent = '';
+      }
+    }
+
+    async function pollSourceRefresh() {
+      // Polling, not a held request: an agent-driven pull outlives any sensible
+      // HTTP timeout, and a dropped connection must not look like a failure.
+      for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        const status = await loadSourceRefreshStatus();
+        if (!status) continue;
+        if (status.running) {
+          sourceRefreshBusy(true, 'Refreshing source…');
+          continue;
+        }
+        sourceRefreshBusy(false);
+        if (status.status === 'succeeded') {
+          await loadData();
+          $('#commandFeedback').textContent = status.message || 'Refreshed from source.';
+          announce(status.message || 'Refreshed from source.');
+        } else if (status.status === 'failed') {
+          $('#commandFeedback').textContent = '';
+          setError(`${status.error || 'The source refresh failed.'} You are still seeing the last data that loaded successfully.`);
+        }
+        return;
       }
     }
 
@@ -1548,22 +1604,6 @@
       $('#heroFootnote').innerHTML = footnotes.map(item => `<span>${escapeHtml(item)}</span>`).join('');
     }
 
-    // Asking requires the local queue. In demo mode there is no store, and a
-    // button whose only outcome is an error is worse than no button.
-    const canAsk = () => state.data?.brokering?.available === true;
-
-    // A first name is friendlier on a button, but "Ask Nick" is useless when the
-    // reader is also called Nick. Disambiguate with a surname initial instead.
-    function shortAskName(name) {
-      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-      if (!parts.length) return 'them';
-      const selfFirst = String(state.data?.meta?.requester?.name || '').trim().split(/\s+/)[0] || '';
-      if (parts.length > 1 && parts[0].toLowerCase() === selfFirst.toLowerCase()) {
-        return `${parts[0]} ${parts[parts.length - 1].slice(0, 1)}.`;
-      }
-      return parts[0];
-    }
-
     /* ---------- Worklist ---------- */
     // One row per client, urgent first. This replaces the old "This week" +
     // "Needs attention" + "All clients" trio, which were three renderings of the
@@ -1659,9 +1699,6 @@
         : '<strong class="quiet">no pace needed</strong>';
       const planned = Number(session?.hours || 0);
       const buttons = [
-        canAsk()
-          ? `<button class="button tiny" type="button" data-action="ask-open" data-account-id="${escapeHtml(account.id)}"${item?.broker?.email ? ` data-recipient="${escapeHtml(item.broker.email)}"` : ''}${planned > 0 ? ` data-hours="${escapeHtml(String(planned))}"` : ''}${session?.week_start ? ` data-week="${escapeHtml(session.week_start)}"` : ''}${session?.next_phase ? ` data-phase="${escapeHtml(session.next_phase)}"` : ''} title="${escapeHtml(item?.broker?.name ? `Draft an ask to ${item.broker.name}` : 'Draft an ask for these hours')}">Ask${item?.broker?.name ? ` ${escapeHtml(shortAskName(item.broker.name))}` : ''}</button>`
-          : '',
         `<button class="button tiny secondary" type="button" data-action="hours-correct" data-account-id="${escapeHtml(account.id)}">${adjusted > 0 ? 'Edit hours' : 'Correct hours'}</button>`,
         item?.can_concede
           ? `<button class="button tiny secondary" type="button" data-action="concede-prompt" data-account-id="${escapeHtml(account.id)}" title="Record a reasoned decision to stop chasing these hours">Stop chasing</button>`
@@ -2174,9 +2211,8 @@
     }
 
     /* ---------- Delivery mix ---------- */
-    // Reframes the weekly requirement: most hours are delivered by other people,
-    // so the job is brokering rather than personally filling a calendar. Shares
-    // are historical, never commitments, and the copy says so.
+    // Prior time-entry authors explain delivery history; they are not capacity
+    // signals or future owners. The assigned AIOM owns the remaining burn.
     function renderDelivery() {
       const panel = $('#deliveryPanel');
       const portfolioMode = state.projection.mode === 'portfolio';
@@ -2198,19 +2234,18 @@
           + `<strong>${fmt(mix.total_hours)}h</strong> here, across ${escapeHtml(plural(mix.distinct_people, 'person', 'people'))}.</span>`;
       }
 
-      // The signal worth interrupting for: hours at risk on an account no one on
-      // the AIOM side has ever billed to.
+      // Surface whether the current AIOM has started delivery without implying
+      // that a previous contributor still owns the account after handoff.
       const warn = $('#deliveryWarn');
       if (!portfolioMode && mix.no_self_delivery) {
         warn.hidden = false;
-        warn.innerHTML = `No AIOM hours have been delivered on this client. Every logged hour came from someone else`
-          + `${mix.primary_deliverer ? `, led by <strong>${escapeHtml(mix.primary_deliverer)}</strong>` : ''}.`;
+        warn.innerHTML = `No hours from the current AIOM have been delivered on this client. Prior contributors are historical context; the assigned AIOM owns the remaining burn.`;
       } else if (portfolioMode && Number(state.data.metrics?.delivery_accounts_without_self_hours || 0) > 0) {
         const names = (state.data.accounts || [])
           .filter(item => item.delivery?.no_self_delivery)
           .map(item => `${item.name} (${fmt(item.at_risk_hours || 0)}h at risk)`);
         warn.hidden = false;
-        warn.innerHTML = `No AIOM hours delivered on ${escapeHtml(plural(names.length, 'client'))}: ${escapeHtml(names.join(', '))}.`;
+        warn.innerHTML = `The current AIOM has not logged hours on ${escapeHtml(plural(names.length, 'client'))}: ${escapeHtml(names.join(', '))}. Ownership still follows the current assignment.`;
       } else {
         warn.hidden = true;
       }
@@ -2230,7 +2265,7 @@
       const caveats = [];
       if (mix.excluded_hours > 0) caveats.push(`Approved governance exclusions cover ${fmt(mix.excluded_hours)}h, which billed hours still include.`);
       if (mix.flagged_hours > 0) caveats.push(`${fmt(mix.flagged_hours)}h carry a data-quality flag.`);
-      caveats.push('Shares are what was logged, not capacity or availability.');
+      caveats.push('Shares are historical only; current assignment determines ownership.');
       $('#deliveryCaveat').textContent = caveats.join(' ');
     }
 
@@ -2347,99 +2382,10 @@
       state.agenda.timer = setTimeout(loadAgenda, 250);
     }
 
-    /* ---------- Asking for hours ----------
-       Attribution shows most delivered hours come from other people, so the
-       weekly requirement is mostly a brokering job. Every other panel reports;
-       this one asks. The dashboard composes and stores the request; sending it is
-       an explicit, separate step through the operator's own Slack identity in
-       Glean Pi. Queueing never claims a message was sent. */
-    async function openAskDialog(button) {
-      const params = new URLSearchParams({ account_id: button.dataset.accountId || '' });
-      if (button.dataset.hours) params.set('hours', button.dataset.hours);
-      if (button.dataset.week) params.set('week_start', button.dataset.week);
-      if (button.dataset.phase) params.set('phase', button.dataset.phase);
-      if (button.dataset.recipient) params.set('recipient', button.dataset.recipient);
-      setError('');
-      try {
-        const response = await fetch(`/api/brokering/draft?${params}`);
-        const draft = await response.json();
-        if (!response.ok) throw new Error(draft.error || `Could not draft the ask (${response.status})`);
-        state.ask = draft;
-        state.lastFocus = document.activeElement;
-        $('#askTitle').textContent = `Ask for hours on ${draft.account_name}`;
-        $('#askDescription').textContent = draft.recipient
-          ? `Drafted for ${draft.recipient_name || draft.recipient}. Edit anything before queueing.`
-          : 'Nobody has logged time here yet, so choose who to ask.';
-        $('#askRecipient').value = draft.recipient || '';
-        $('#askHours').value = draft.hours || '';
-        $('#askWeek').value = draft.week_start || '';
-        $('#askMessage').value = draft.message || '';
-        $('#askError').textContent = '';
-        $('#askBasis').textContent = [
-          draft.deadline ? `${fmt(draft.basis?.at_risk_hours || 0)}h expire ${fmtDate(draft.deadline)}.` : '',
-          draft.required_weekly_hours ? `Needs ${fmtRate(draft.required_weekly_hours)}h/week.` : '',
-          `Observed pace ${fmtRate(draft.basis?.observed_weekly_hours || 0)}h/week.`,
-          'Queueing stores this locally; Glean Pi sends it from your Slack account.',
-        ].filter(Boolean).join(' ');
-        $('#askDialog').showModal();
-      } catch (error) {
-        setError(error.message);
-      }
-    }
-
-    function closeAskDialog() {
-      const dialog = $('#askDialog');
-      if (dialog.open) dialog.close();
-      state.ask = null;
-      if (state.lastFocus && document.contains(state.lastFocus)) state.lastFocus.focus();
-      state.lastFocus = null;
-    }
-
-    async function queueAsk() {
-      if (!state.ask) return;
-      const body = {
-        account_id: state.ask.account_id,
-        recipient: $('#askRecipient').value.trim(),
-        hours: Number($('#askHours').value || 0),
-        week_start: $('#askWeek').value || null,
-        phase: state.ask.phase || null,
-        message: $('#askMessage').value.trim(),
-      };
-      if (!body.recipient) { $('#askError').textContent = 'Choose who to ask.'; return; }
-      if (!body.message) { $('#askError').textContent = 'The message cannot be empty.'; return; }
-      if (!(body.hours > 0)) { $('#askError').textContent = 'Enter the hours you are asking for.'; return; }
-      try {
-        const response = await fetch('/api/brokering/queue', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '',
-          },
-          body: JSON.stringify(body),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || `Could not queue the ask (${response.status})`);
-        state.data.brokering = { ...(state.data.brokering || {}), queued: result.queued || [] };
-        renderAskQueue();
-        renderCommandStrip();
-        closeAskDialog();
-        announce(result.delivery === 'queued_not_sent'
-          ? 'Ask queued. Nothing has been sent yet — tell Glean Pi to send pending Hours Recon asks.'
-          : 'This ask was already queued.');
-      } catch (error) {
-        $('#askError').textContent = error.message;
-      }
-    }
-
-    async function copyAsk() {
-      try {
-        await writeClipboard($('#askMessage').value, 'Clipboard access failed.');
-        $('#askError').textContent = 'Copied. Nothing was queued or sent.';
-      } catch (error) {
-        $('#askError').textContent = error.message;
-      }
-    }
-
+    /* ---------- Legacy capacity requests ----------
+       New asks are no longer created from delivery history: the current AIOM owns
+       the burn after handoff. Existing queued requests remain visible so they can
+       be completed or explicitly removed rather than silently discarded. */
     const ASK_STATUS_LABELS = {
       pending: 'Waiting for Glean Pi',
       sending: 'Sending',
@@ -2923,11 +2869,9 @@
         <div class="week-session-body"><strong>${escapeHtml(session.phase)}</strong><span class="week-session-meta">${escapeHtml((session.activities || []).slice(0, 3).join(' · ') || 'No activities mapped')}</span></div>
       </article>`).join('');
       const people = (delivery.people || []).slice(0, 5).map(person => `<article class="ask-row">
-        <div><strong>${escapeHtml(person.name || person.email)}</strong><span class="ask-row-meta">${fmt(person.hours)}h · ${person.active ? 'active' : `last delivered ${person.days_since_last ?? '?'}d ago`}</span></div>
-        <div class="week-session-actions">${canAsk() ? `<button class="button tiny secondary" type="button" data-action="ask-open" data-account-id="${escapeHtml(account.id)}" data-recipient="${escapeHtml(person.email || '')}">Ask for hours</button>` : ''}</div>
+        <div><strong>${escapeHtml(person.name || person.email)}</strong><span class="ask-row-meta">${fmt(person.hours)}h · ${person.active ? 'recent delivery' : `last delivered ${person.days_since_last ?? '?'}d ago`} · historical context</span></div>
       </article>`).join('');
       const decisions = [
-        canAsk() ? `<button class="button tiny" type="button" data-action="ask-open" data-account-id="${escapeHtml(account.id)}">Ask for hours</button>` : '',
         `<button class="button tiny secondary" type="button" data-action="projection-drill" data-account-id="${escapeHtml(account.id)}">Open in the planner</button>`,
         `<button class="button tiny secondary" type="button" data-action="hours-correct" data-account-id="${escapeHtml(account.id)}">${Number(account.hours_adjustment || 0) > 0 ? 'Edit corrected hours' : 'Correct outstanding hours'}</button>`,
         account.conceded
@@ -2944,12 +2888,12 @@
         ${headline}
         ${Number(account.hours_adjustment || 0) > 0 ? `<div class="projection-callout"><strong>Outstanding hours corrected by −${fmt(account.hours_adjustment)}h</strong><span>Source: ${fmt(account.source_remaining_hours)}h · Working balance: ${fmt(account.remaining_hours)}h · ${escapeHtml(account.hours_adjustment_detail?.reason || '')}</span><span>Sold and billed hours still come directly from Salesforce and Rocketlane.</span></div>` : ''}
         ${account.conceded ? '<p class="source-note">Not being chased. These hours still count in every reported total.</p>' : ''}
-        ${delivery.no_self_delivery ? '<p class="source-note"><strong>No AIOM time has ever been logged here.</strong> Being behind pace and never having been worked are different problems.</p>' : ''}
+        ${delivery.no_self_delivery ? '<p class="source-note"><strong>The current AIOM has not logged time here yet.</strong> Prior contributors are historical context; ownership follows the current assignment.</p>' : ''}
         <div class="week-session-actions" style="justify-content: flex-start; margin-top: var(--artifact-space-3);">${decisions}</div>
         <h3 style="margin-top: var(--artifact-space-4);">What the remaining hours should buy</h3>
         ${phases ? `<div class="this-week-list">${phases}</div>` : '<div class="empty">No under-served phase resolved for this package size.</div>'}
         ${mix}
-        <h3 style="margin-top: var(--artifact-space-4);">Who has delivered here</h3>
+        <h3 style="margin-top: var(--artifact-space-4);">Historical delivery</h3>
         ${people ? `<div class="ask-queue">${people}</div>` : '<div class="empty">Nobody has logged billable time on this account yet.</div>'}
         <p class="source-note">Rates come from the burn-down; the phase list is the Adoption OS recommendation, not an entitlement.</p>`;
     }
@@ -4254,10 +4198,7 @@
       'release-concession': button => releaseConcession(button),
       'hours-correct': button => correctHoursFromPrompt(button),
       'copy-command': button => copyCommand(button),
-      'ask-open': button => openAskDialog(button),
-      'ask-cancel': () => closeAskDialog(),
-      'ask-copy': () => copyAsk(),
-      'ask-queue': () => queueAsk(),
+      'source-refresh': button => startSourceRefresh(button),
       'ask-cancel-queued': button => cancelQueuedAsk(button),
     };
 
@@ -4361,7 +4302,6 @@
     // Escape and backdrop clicks must clear selection state, not just hide the modal.
     $('#detail').addEventListener('cancel', event => { event.preventDefault(); closeDetail(); });
     $('#detail').addEventListener('click', event => { if (event.target === $('#detail')) closeDetail(); });
-    $('#askDialog').addEventListener('cancel', event => { event.preventDefault(); closeAskDialog(); });
     $('#closeExecution').addEventListener('click', () => { $('#executionDialog').close(); state.execution = null; });
     $('#executionDialog').addEventListener('cancel', () => { state.execution = null; });
     window.addEventListener('hashchange', applyRoute);
@@ -4376,6 +4316,18 @@
         setProjectionMode('client', state.projection.accountId);
       }
       applyRoute();
+      // Whether a real source pull is possible is a server fact, so the button's
+      // behaviour is resolved from the server rather than assumed.
+      return loadSourceRefreshStatus().then(status => {
+        renderSourceControls(state.data?.meta || {}, state.data?.meta?.freshness);
+        // A refresh started before this page loaded is still the operator's
+        // refresh: attach to it instead of showing an idle button.
+        if (status?.running) {
+          sourceRefreshBusy(true, 'Refreshing source…');
+          return pollSourceRefresh();
+        }
+        return undefined;
+      });
     }).catch(error => setError(error.message));
   </script>
 </body>

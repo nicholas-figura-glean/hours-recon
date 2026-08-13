@@ -2,10 +2,9 @@
 
 The burn-down states a weekly requirement as if one person had to satisfy it.
 On this portfolio the requester delivered roughly a fifth of the hours; the rest
-came from eleven other people. A requirement of 8.27 h/week reads as impossible
-for one calendar and entirely reasonable as "about two hours of mine plus
-brokering the rest", so the difference between those two readings decides
-whether the number gets acted on or ignored.
+came from eleven other people. A requirement of 8.27 h/week belongs to the currently assigned AIOM. Prior
+contributors explain how the account got here, but a handoff means their logged
+hours are not evidence that they own any of the remaining burn.
 
 This module reports the delivery mix from logged time. Three honesty rules shape
 it:
@@ -231,12 +230,12 @@ def build_delivery(
         "brokered_hours": round(total - self_hours, 2),
         "brokered_share_pct": round((1 - self_share) * 100, 1) if total else 0.0,
         "required_weekly_hours": required,
-        # The reframe that makes the requirement actionable. Explicitly an
-        # extrapolation of the observed mix, not a forecast or an allocation.
+        # Retained as a historical comparison, never as an allocation. Ownership
+        # follows the current assignment rather than the authors of old entries.
         "implied_self_weekly_hours": implied_self,
         "implied_basis": (
-            "Historical mix only: the observed split of delivered hours applied to the pooled "
-            "weekly requirement. It is not a forecast, an allocation, or anyone's commitment."
+            "Historical mix only. Prior contributors are delivery context, not future owners; "
+            "the currently assigned AIOM owns the remaining burn."
         ),
         **_quality_hours(all_entries),
         "headline": _headline(total, self_hours, self_share, len(people), required, implied_self),
@@ -259,8 +258,8 @@ def _headline(
     )
     if required and implied_self is not None:
         return (
-            f"{lead} At that mix, the {required:g}h/week requirement is about "
-            f"{implied_self:g}h/week of your own time plus brokering."
+            f"{lead} Historical contributors are context only; as the assigned AIOM, "
+            f"you own the current {required:g}h/week requirement."
         )
     return lead
 

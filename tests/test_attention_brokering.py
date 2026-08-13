@@ -96,19 +96,21 @@ class AttentionEnrichmentTest(unittest.TestCase):
         actions = [item["action"] for item in report["attention"]]
         self.assertNotEqual(actions[0], actions[1])
         self.assertIn("3.77h/wk", actions[0])
-        self.assertIn("nothing logged", actions[1].lower())
+        self.assertIn("nothing has been logged", actions[1].lower())
+        self.assertIn("you own the remaining burn", actions[1].lower())
 
-    def test_guidance_names_the_person_the_row_offers_to_ask(self):
+    def test_historical_contributors_are_never_treated_as_future_owners(self):
         report = _report(_account())
         enrich_attention(report)
         item = report["attention"][0]
-        # The largest-ever contributor is Priya; the active one is Ken. Naming one
-        # and offering to message the other is the inconsistency this pins.
-        self.assertEqual(item["broker"]["name"], "Ken Cavanagh")
-        self.assertIn("Ken Cavanagh", item["action"])
-        self.assertNotIn("Priya", item["action"])
+        self.assertIsNone(item["broker"])
+        self.assertIn("You own the remaining burn now", item["action"])
+        self.assertNotIn("Ken Cavanagh", item["action"])
+        self.assertNotIn("Priya Singh", item["action"])
+        self.assertNotIn("broker", item["action"].lower())
+        self.assertNotIn("ask", item["action"].lower())
 
-    def test_requester_is_never_offered_as_the_person_to_ask(self):
+    def test_recent_delivery_by_someone_else_does_not_change_current_ownership(self):
         account = _account()
         account["delivery"]["people"].append({
             "email": "nick.figura@glean.com", "name": "Nick Figura", "hours": 30.0,
@@ -116,7 +118,9 @@ class AttentionEnrichmentTest(unittest.TestCase):
         })
         report = _report(account)
         enrich_attention(report)
-        self.assertEqual(report["attention"][0]["broker"]["email"], "ken.cavanagh@glean.com")
+        item = report["attention"][0]
+        self.assertIsNone(item["broker"])
+        self.assertIn("You own the remaining burn now", item["action"])
 
     def test_scheduling_signals_stay_off_non_scheduling_rows(self):
         report = _report(_account())

@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from hours_recon.config import ROOT, settings
 from hours_recon.remediation_store import QueueConflict, QueueError, QueueValidationError
 from hours_recon.service import ReconciliationService
+from hours_recon.source_refresh import SourceRefreshError
 
 STATIC_ROOT = ROOT / "static"
 
@@ -76,6 +77,10 @@ class HoursReconHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/status":
             self._json(200, self.service.status())
+            return
+        if path == "/api/source-refresh":
+            # Polled while a refresh runs. Read-only status, so no action token.
+            self._json(200, self.service.source_refresh.describe())
             return
         if path == "/api/projection/scenario":
             # A pure computation over the report already served by /api/data:
@@ -281,6 +286,18 @@ class HoursReconHandler(BaseHTTPRequestHandler):
                     "error": f"Refresh failed (reference {error_id}). Check the server log for details.",
                     "preserved_last_success": True,
                 })
+            return
+        if path == "/api/source-refresh":
+            # Starts a real source pull through a configured local command, then
+            # imports it with saved hours corrections applied. Mutating and
+            # externally visible, so it requires the action token.
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            try:
+                self._json(202, self.service.source_refresh.start())
+            except SourceRefreshError as exc:
+                self._json(400, {"error": str(exc), "status": self.service.source_refresh.describe()})
             return
         source_queue_match = re.fullmatch(r"/api/remediation/workstreams/(hrw2_[a-f0-9]{64})/source/queue", path)
         hours_adjustment_match = re.fullmatch(

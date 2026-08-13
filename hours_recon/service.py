@@ -8,11 +8,13 @@ import re
 import secrets
 from datetime import date, datetime, timezone
 from hashlib import sha256
+from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 from uuid import uuid4
 
+from .config import ROOT
 from .dates import business_today
 from .demo import demo_report
 from .evidence import attach_governance
@@ -47,9 +49,19 @@ from .remediation_execution import build_execution_workspace
 from .remediation_store import QueueConflict, QueueError, QueueValidationError, RemediationStore
 from .rocketlane import RocketlaneClient
 from .salesforce import SalesforceClient
+from .source_refresh import SourceRefreshRunner
 from .storage import read_cache, write_cache
 from .trend import advance as advance_trend_baseline
 from .trend import attach_trend
+
+
+class HoursAdjustmentsUnavailable(RuntimeError):
+    """Raised when saved hours corrections cannot be read during a reconcile.
+
+    Reported separately from a source failure because the remedy is different:
+    the source data is fine, the local correction store is not, and publishing
+    uncorrected totals would look like the corrections had been deleted.
+    """
 
 
 class ReconciliationService:
@@ -118,6 +130,19 @@ class ReconciliationService:
             else:
                 self._data["meta"]["notice"] = "Demo data is shown until the first successful live refresh."
         self._record_trend(self._data)
+
+        # A full source pull needs the authenticated MCP session this process does
+        # not hold, so "Refresh from source" runs a configured local command and
+        # then imports through the ordinary path, which re-applies saved
+        # outstanding-hours corrections to the published totals.
+        self.source_refresh = SourceRefreshRunner(
+            command=self.settings.get("source_refresh_command"),
+            snapshot_path=self.settings.get("mcp_snapshot_path") or Path("var/mcp_snapshot.json"),
+            log_path=self.settings.get("source_refresh_log_path") or Path("var/source_refresh.log"),
+            cwd=ROOT,
+            timeout_seconds=self.settings.get("source_refresh_timeout_seconds") or 1800,
+            reimport=self.refresh_after_source_pull,
+        )
 
     def _trend_path(self):
         configured = self.settings.get("trend_path")
@@ -449,6 +474,7 @@ class ReconciliationService:
             "remediation_queue": queue_health,
             "slack_delivery": self._slack_delivery_status(),
             "source_execution": self._source_execution_status(),
+            "source_refresh": self.source_refresh.describe(),
         }
 
     def _time_entry_exclusions(self) -> Dict[str, Dict[str, Any]]:
@@ -473,8 +499,14 @@ class ReconciliationService:
     def _hours_adjustments(self) -> Dict[str, Dict[str, Any]]:
         """Operator corrections to overstated outstanding hours.
 
-        Demo data is never shaped by real operator state. A failed read degrades
-        in the safe direction: the source-calculated balance remains visible.
+        Demo data is never shaped by real operator state.
+
+        This read deliberately fails closed. Swallowing the error and returning
+        ``{}`` silently republished every corrected account at its source total,
+        so a transient database lock during a reload looked exactly like the
+        operator having cleared the correction. A refresh that cannot prove the
+        saved corrections must abort instead: ``/api/refresh`` preserves the last
+        successful report, which is the corrected one.
         """
         if not self.remediation_store or self.settings.get("mode") == "demo":
             return {}
@@ -483,8 +515,12 @@ class ReconciliationService:
                 scope_id=self._active_scope_id(),
                 portfolio_id=self._active_portfolio_id(),
             )
-        except Exception:
-            return {}
+        except Exception as exc:
+            raise HoursAdjustmentsUnavailable(
+                "Saved outstanding-hours corrections could not be read, so this refresh "
+                "was stopped rather than reporting uncorrected source totals. "
+                f"Underlying error: {type(exc).__name__}: {exc}"
+            ) from exc
 
     def _exclusion_digest(self) -> str:
         """Fingerprint the exclusion state for the planner's retrieval identity.
@@ -1527,6 +1563,17 @@ class ReconciliationService:
             expected_version=expected_version, confirmed_not_delivered=confirmed_not_delivered,
             account_ids=self._owned_account_ids(),
         )
+
+    def refresh_after_source_pull(self) -> Dict[str, Any]:
+        """Import a snapshot that a source refresh just published.
+
+        The throttle on ``refresh`` exists to stop a person double-clicking a
+        button; it must not reject the import that a minutes-long source pull was
+        run for. Corrections are applied by the ordinary reconcile path, so the
+        published totals here are corrected totals.
+        """
+        self.last_refresh_attempt = None
+        return self.refresh()
 
     def refresh(self) -> Dict[str, Any]:
         now = monotonic()

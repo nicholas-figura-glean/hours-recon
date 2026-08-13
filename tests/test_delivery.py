@@ -167,18 +167,20 @@ class PortfolioDeliveryTests(unittest.TestCase):
         self.assertEqual(2, person["account_count"])
         self.assertEqual(["A", "B"], sorted(a["account_name"] for a in person["accounts"]))
 
-    def test_the_requirement_is_reframed_by_the_observed_share(self):
-        # The whole point: 8h/week for one calendar is dismissed, 1.6h plus
-        # brokering is acted on.
+    def test_the_requirement_belongs_to_the_currently_assigned_aiom(self):
         result = self._built(required=8.0)
+        # The old 1.6h historical-share calculation remains available for audit,
+        # but the headline must not turn the other 6.4h into someone else's job.
         self.assertEqual(1.6, result["implied_self_weekly_hours"])
-        self.assertIn("plus brokering", result["headline"])
+        self.assertIn("assigned AIOM", result["headline"])
+        self.assertIn("own the current 8h/week requirement", result["headline"])
+        self.assertNotIn("brokering", result["headline"])
 
-    def test_the_reframe_is_labelled_an_extrapolation(self):
-        # It must never read as a forecast or an allocation.
+    def test_the_historical_mix_is_context_not_future_ownership(self):
         basis = self._built()["implied_basis"]
         self.assertIn("Historical mix only", basis)
-        self.assertIn("not a forecast", basis)
+        self.assertIn("not future owners", basis)
+        self.assertIn("assigned AIOM owns", basis)
 
     def test_no_requirement_means_no_implied_share(self):
         result = build_delivery(_report([_account([_entry(1.0, ME)])]))

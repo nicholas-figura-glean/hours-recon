@@ -181,4 +181,11 @@ def settings() -> Dict[str, Any]:
         "salesforce_web_base_url": os.getenv("HOURS_RECON_SALESFORCE_WEB_BASE_URL", "https://glean.lightning.force.com").strip(),
         "rocketlane_web_base_url": os.getenv("HOURS_RECON_ROCKETLANE_WEB_BASE_URL", "https://glean.rocketlane.com").strip(),
         "mcp_workspace_url": os.getenv("HOURS_RECON_MCP_WORKSPACE_URL", "https://app.glean.com/chat").strip(),
+        # A full source refresh needs the authenticated MCP session this process
+        # does not have, so the dashboard shells out instead of faking a pull.
+        # Unset means the button reports that it cannot refresh rather than
+        # reporting a refresh that never happened.
+        "source_refresh_command": os.getenv("HOURS_RECON_SOURCE_REFRESH_COMMAND", "").strip(),
+        "source_refresh_timeout_seconds": int(os.getenv("HOURS_RECON_SOURCE_REFRESH_TIMEOUT_SECONDS", "1800")),
+        "source_refresh_log_path": ROOT / os.getenv("HOURS_RECON_SOURCE_REFRESH_LOG_PATH", "var/source_refresh.log"),
     }

@@ -292,7 +292,8 @@ class DashboardMarkupTests(unittest.TestCase):
         # decisions that resolve them.
         self.assertIn("class=\"signal-chips\"", html)
         self.assertIn("'concede-prompt': button => concedeFromPrompt(button)", html)
-        self.assertIn("'ask-open': button => openAskDialog(button)", html)
+        self.assertIn("'hours-correct': button => correctHoursFromPrompt(button)", html)
+        self.assertNotIn("'ask-open': button", html)
         # The agenda is fetched only when its own inputs change.
         self.assertIn("function ensureAgenda(", html)
         self.assertIn("function agendaKey()", html)
@@ -326,27 +327,56 @@ class DashboardMarkupTests(unittest.TestCase):
 
     def test_the_reload_button_does_not_claim_a_source_refresh_it_cannot_perform(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        # In MCP mode the local process holds no credentials, so the button says
-        # what it does and the source pull is handed to Glean Pi explicitly.
+        app_source = (ROOT / "app.py").read_text(encoding="utf-8")
+        # Reload still only reprocesses the snapshot and says so.
         self.assertIn("function sourceControlCopy(meta)", html)
         self.assertIn("label: 'Reload snapshot'", html)
         self.assertIn("This does not call Salesforce or Rocketlane.", html)
         self.assertNotIn("announce('Data refreshed.')", html)
         self.assertIn('id="sourceRefreshButton"', html)
+        # Refresh from source now starts a real pull when the server has a
+        # command for it, and only falls back to handing the phrase to Glean Pi
+        # when it genuinely cannot pull.
+        self.assertIn("'source-refresh': button => startSourceRefresh(button)", html)
+        self.assertIn("function pollSourceRefresh()", html)
+        self.assertIn("const runnable = state.sourceRefresh?.available === true", html)
+        self.assertIn("runnable ? 'source-refresh' : 'copy-command'", html)
+        self.assertIn('if path == "/api/source-refresh"', app_source)
+        self.assertIn("X-Hours-Recon-Action-Token", app_source)
         # Every Pi-owned action is visible on a healthy day, not only in a banner.
         self.assertIn('id="commandStrip"', html)
         self.assertIn("function piCommands()", html)
         self.assertIn("'copy-command': button => copyCommand(button)", html)
 
-    def test_asking_for_hours_is_reviewed_locally_and_never_sent_by_the_dashboard(self):
+    def test_a_source_refresh_reimports_with_corrections_rather_than_raw_totals(self):
+        service_source = (ROOT / "hours_recon" / "service.py").read_text(encoding="utf-8")
+        runner_source = (ROOT / "hours_recon" / "source_refresh.py").read_text(encoding="utf-8")
+        # The refresh completes through the ordinary import path, which is what
+        # re-applies saved outstanding-hours corrections to the new totals.
+        self.assertIn("def refresh_after_source_pull(", service_source)
+        self.assertIn("reimport=self.refresh_after_source_pull", service_source)
+        # A correction that cannot be read must abort the refresh instead of
+        # publishing uncorrected source totals that look like a cleared override.
+        self.assertIn("class HoursAdjustmentsUnavailable", service_source)
+        self.assertIn("raise HoursAdjustmentsUnavailable", service_source)
+        # "Exited 0" is not proof of a pull; the snapshot has to change.
+        self.assertIn("the snapshot on disk did not ", runner_source)
+
+    def test_historical_contributors_are_context_not_help_targets(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="askDialog"', html)
-        self.assertIn("/api/brokering/draft", html)
-        self.assertIn("/api/brokering/queue", html)
+        # Account ownership follows the current AIOM assignment. Delivery history
+        # must not create a weekly or drill-down action aimed at prior contributors.
+        self.assertNotIn('data-action="ask-open"', html)
+        self.assertNotIn('id="askDialog"', html)
+        self.assertNotIn("/api/brokering/draft", html)
+        self.assertNotIn("/api/brokering/queue", html)
+        self.assertNotIn("Ask for hours", html)
+        self.assertIn("Historical delivery", html)
+        self.assertIn("the assigned AIOM owns the remaining burn", html)
+        # Existing queued drafts are not silently discarded; they remain visible
+        # and removable while no new drafts can be created from the dashboard.
         self.assertIn("function renderAskQueue()", html)
-        # Queueing must never be described as sending.
-        self.assertIn("Nothing has been sent yet", html)
-        self.assertIn("Queue for Glean Pi", html)
+        self.assertIn('data-action="ask-cancel-queued"', html)
         self.assertIn("send pending Hours Recon asks", html)
 
     def test_planning_inputs_and_the_open_account_survive_a_reload(self):
@@ -993,3 +1023,125 @@ class CachePathOverrideTests(unittest.TestCase):
         service = ReconciliationService.__new__(ReconciliationService)
         service.settings = resolved
         self.assertTrue(str(service._trend_path()).endswith("var/scratch/verify_trend.json"))
+
+
+class HoursOverrideDurabilityTests(unittest.TestCase):
+    """A saved correction must survive every path that republishes the report.
+
+    The reason this has its own suite: a correction is the operator's own
+    knowledge about hours that were delivered but never logged. If reloading the
+    snapshot or pulling fresh source data quietly drops it, the dashboard shows
+    hours it has already been told are wrong, and it does so without saying
+    anything changed.
+    """
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        root = Path(self.temporary.name)
+        self.snapshot_path = root / "mcp_snapshot.json"
+        self._publish(date(2026, 2, 2), retrieval_id="retrieval-1")
+        self.settings = {
+            "mode": "mcp", "timezone": "America/Denver", "requester_email": "",
+            "mcp_requester_email": "demo.aiom@example.com", "packages": PACKAGES,
+            "account_aliases": load_json(ROOT / "config" / "account_aliases.json"),
+            "cache_path": root / "cache.json", "mcp_snapshot_path": self.snapshot_path,
+            "cache_max_age_days": 30, "governance_mode": "observe_only",
+            "remediation_mode": "observe_only",
+            "remediation_db_path": root / "private" / "queue.sqlite3",
+            "remediation_scope_id": "test-tenant",
+        }
+
+    def _publish(self, as_of, *, retrieval_id):
+        salesforce, rocketlane = build_demo_sources(as_of)
+        self.snapshot_path.write_text(json.dumps({
+            "schema_version": 1,
+            "meta": {
+                "created_at": f"{as_of.isoformat()}T12:00:00Z", "retrieval_id": retrieval_id,
+                "scope_id": "test-tenant", "coverage": {
+                    "complete": True, "accounts": True, "opportunities": True,
+                    "projects": True, "time_entries": True, "pagination_complete": True,
+                },
+            },
+            "salesforce": salesforce, "rocketlane": rocketlane,
+        }))
+
+    def _corrected_account(self, service, reduce_by=3.0):
+        account = next(
+            item for item in service.data["accounts"]
+            if float(item.get("remaining_hours") or 0) > reduce_by
+        )
+        service.set_hours_adjustment(
+            account_id=account["id"],
+            corrected_hours=float(account["remaining_hours"]) - reduce_by,
+            reason="historical workshops were delivered but never logged",
+            actor="tester",
+        )
+        return account["id"]
+
+    @staticmethod
+    def _account(service, account_id):
+        return next(item for item in service.data["accounts"] if item["id"] == account_id)
+
+    def test_reloading_the_snapshot_keeps_the_corrected_total(self):
+        service = ReconciliationService(self.settings)
+        account_id = self._corrected_account(service)
+        corrected = self._account(service, account_id)
+        self.assertEqual(3.0, corrected["hours_adjustment"])
+        source_total = corrected["source_remaining_hours"]
+
+        service.last_refresh_attempt = None
+        service.refresh()
+
+        after = self._account(service, account_id)
+        self.assertEqual(3.0, after["hours_adjustment"], "reloading the snapshot dropped the correction")
+        self.assertEqual(source_total, after["source_remaining_hours"])
+        self.assertEqual(round(source_total - 3.0, 2), after["remaining_hours"])
+        self.assertEqual(3.0, service.data["metrics"]["hours_adjustment"])
+
+    def test_a_new_process_reading_the_cache_still_shows_corrected_totals(self):
+        first = ReconciliationService(self.settings)
+        account_id = self._corrected_account(first)
+        expected = self._account(first, account_id)["remaining_hours"]
+
+        second = ReconciliationService(self.settings)
+        self.assertEqual(expected, self._account(second, account_id)["remaining_hours"])
+        self.assertEqual(3.0, self._account(second, account_id)["hours_adjustment"])
+
+    def test_a_fresh_source_pull_applies_the_correction_to_the_new_totals(self):
+        service = ReconciliationService(self.settings)
+        account_id = self._corrected_account(service)
+
+        # A genuinely new pull: different retrieval identity and a later date.
+        self._publish(date(2026, 2, 9), retrieval_id="retrieval-2")
+        service.last_refresh_attempt = None
+        service.refresh()
+
+        after = self._account(service, account_id)
+        self.assertEqual(3.0, after["hours_adjustment"])
+        self.assertEqual(
+            round(after["source_remaining_hours"] - 3.0, 2), after["remaining_hours"],
+            "the correction was not applied to the refreshed source totals",
+        )
+        # Source facts stay source facts; only the working balance is corrected.
+        self.assertEqual(
+            3.0, round(after["effective_consumed_hours"] - after["consumed_hours"], 2),
+            "the correction must not be written into source consumed hours",
+        )
+
+    def test_an_unreadable_correction_store_aborts_instead_of_publishing_source_totals(self):
+        service = ReconciliationService(self.settings)
+        account_id = self._corrected_account(service)
+        corrected = self._account(service, account_id)["remaining_hours"]
+
+        from hours_recon.service import HoursAdjustmentsUnavailable
+
+        with patch.object(
+            service.remediation_store, "active_hours_adjustments", side_effect=OSError("database is locked"),
+        ):
+            service.last_refresh_attempt = None
+            with self.assertRaises(HoursAdjustmentsUnavailable):
+                service.refresh()
+
+        # The last good report is still the corrected one, not the raw source one.
+        self.assertEqual(corrected, self._account(service, account_id)["remaining_hours"])
