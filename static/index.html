@@ -384,8 +384,17 @@
     textarea { resize: vertical; font-family: var(--artifact-mono); font-size: 12px; line-height: 1.5; }
     .checkbox { display: flex; align-items: end; padding-bottom: 8px; gap: 8px; color: var(--artifact-muted); white-space: nowrap; }
     .checkbox input { width: 16px; min-height: 16px; height: 16px; accent-color: var(--artifact-accent); }
-    .table-wrap { overflow-x: auto; }
+    .table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
     table { width: 100%; border-collapse: collapse; }
+    /* The account comparison has eight columns and long client names. Auto table
+       layout gave every no-wrap header its preferred width, silently pushing Sold,
+       Delivered, and Week to date under the disclosure's clipped edge. Fixed,
+       priority-weighted columns fit a normal desktop drawer; genuinely narrow
+       screens get an intentional horizontal scroller instead. */
+    .account-table { table-layout: fixed; min-width: 960px; }
+    .account-table th { white-space: normal; line-height: 1.25; overflow-wrap: normal; }
+    .account-table td { min-width: 0; }
+    .account-table .account-name { min-width: 0; overflow-wrap: anywhere; }
     th, td { padding: 11px 12px; border-bottom: 1px solid var(--artifact-border-soft); text-align: left; vertical-align: middle; }
     th { color: var(--artifact-muted); background: var(--artifact-surface-subtle); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
     tbody tr:last-child td { border-bottom: 0; }
@@ -868,7 +877,11 @@
           </div>
           <p class="source-note" id="resultCount"></p>
           <div class="table-wrap">
-            <table>
+            <table class="account-table">
+              <colgroup>
+                <col style="width:27%"><col style="width:11%"><col style="width:10%"><col style="width:9%">
+                <col style="width:14%"><col style="width:7%"><col style="width:8%"><col style="width:14%">
+              </colgroup>
               <thead><tr><th scope="col">Client</th><th scope="col">Status</th><th scope="col" class="number">Remaining (h)</th><th scope="col" class="number" title="Unused hours expiring within 90 days">At risk (h)</th><th scope="col">First deadline</th><th scope="col" class="number">Sold (h)</th><th scope="col" class="number">Delivered (h)</th><th scope="col">Week to date</th></tr></thead>
               <tbody id="accountRows"></tbody>
             </table>

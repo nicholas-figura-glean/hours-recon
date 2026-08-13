@@ -365,6 +365,17 @@ class DashboardMarkupTests(unittest.TestCase):
         self.assertIn("function moveAttentionFocus(step)", html)
         self.assertIn("input, textarea, select, [contenteditable=\"true\"]", html)
 
+    def test_account_table_fits_the_drawer_without_clipping_context_columns(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        # Eight auto-sized columns plus long client names pushed the right edge
+        # under the disclosure overflow. The account table owns a fixed weighted
+        # layout at desktop widths and an explicit scroller on narrow screens.
+        self.assertIn('<table class="account-table">', html)
+        self.assertIn('<col style="width:27%">', html)
+        self.assertIn('.account-table { table-layout: fixed; min-width: 960px; }', html)
+        self.assertIn('.table-wrap { max-width: 100%; overflow-x: auto;', html)
+        self.assertIn('.account-table th { white-space: normal;', html)
+
     def test_week_to_date_counts_only_the_clients_a_plan_would_schedule(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         # The old counters used every account as the denominator, so they read
