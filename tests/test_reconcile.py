@@ -357,6 +357,60 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(30.0, account["billed_hours"])
         self.assertEqual(account["billed_hours"], account["consumed_hours"] + account["overage_hours"])
 
+    def test_outstanding_hours_adjustment_reduces_balance_without_rewriting_source_facts(self):
+        opportunities = [
+            {"id": "O1", "account_id": "A1", "account_name": "Acme", "name": "Growth Package 20 hours", "close_date": "2025-09-01", "line_items": []},
+            {"id": "O2", "account_id": "A1", "account_name": "Acme", "name": "Growth Package 50 hours", "close_date": "2025-12-01", "line_items": []},
+        ]
+        entries = [{"id": "T1", "project_id": "P1", "date": "2026-01-15", "minutes": 30 * 60, "billable": True, "user_email": "alex@example.com"}]
+        sf, rl = sources(opportunities, entries)
+        adjustment = {
+            "A1": {
+                "id": "hours-1", "account_id": "A1", "account_name": "Acme",
+                "adjustment_hours": 15, "corrected_hours": 25,
+                "observed_remaining_hours": 40,
+                "reason": "Historical workshops were delivered but never logged.",
+            },
+        }
+        result = reconcile(
+            sf, rl, package_config=PACKAGE_CONFIG, account_aliases={"aliases": {}},
+            as_of=date(2026, 1, 20), hours_adjustments=adjustment,
+        )
+        account = result["accounts"][0]
+        self.assertEqual(70.0, account["sold_hours"])
+        self.assertEqual(30.0, account["billed_hours"])
+        self.assertEqual(30.0, account["consumed_hours"])
+        self.assertEqual(45.0, account["effective_consumed_hours"])
+        self.assertEqual(40.0, account["source_remaining_hours"])
+        self.assertEqual(15.0, account["hours_adjustment"])
+        self.assertEqual(25.0, account["remaining_hours"])
+        # The earlier package was already exhausted by source entries, so the
+        # correction consumes the next active balance without fabricating billed time.
+        self.assertEqual([0.0, 15.0], [item["hours_adjustment"] for item in account["packages"]])
+        self.assertEqual([20.0, 25.0], [item["effective_consumed_hours"] for item in account["packages"]])
+        self.assertEqual([0.0, 40.0], [item["source_remaining_hours"] for item in account["packages"]])
+        self.assertEqual(15.0, result["metrics"]["hours_adjustment"])
+        self.assertEqual(40.0, result["metrics"]["source_remaining_hours"])
+
+    def test_stale_adjustment_that_exceeds_source_balance_is_visible_not_negative(self):
+        opportunities = [{"id": "O1", "account_id": "A1", "account_name": "Acme", "name": "Growth Package 20 hours", "close_date": "2026-01-01", "line_items": []}]
+        entries = [{"id": "T1", "project_id": "P1", "date": "2026-01-02", "minutes": 5 * 60, "billable": True, "user_email": "alex@example.com"}]
+        sf, rl = sources(opportunities, entries)
+        result = reconcile(
+            sf, rl, package_config=PACKAGE_CONFIG, account_aliases={"aliases": {}},
+            as_of=date(2026, 1, 3),
+            hours_adjustments={"A1": {"adjustment_hours": 30, "reason": "Old correction"}},
+        )
+        account = result["accounts"][0]
+        self.assertEqual(15.0, account["source_remaining_hours"])
+        self.assertEqual(0.0, account["remaining_hours"])
+        self.assertEqual(15.0, account["hours_adjustment"])
+        self.assertEqual(15.0, account["unapplied_hours_adjustment"])
+        self.assertTrue(any(
+            item["type"] == "hours_adjustment_exceeds_source_remaining"
+            for item in result["exceptions"]
+        ))
+
     def test_pre_entitlement_activity_consumes_later_closed_package(self):
         opportunities = [{"id": "O1", "account_id": "A1", "account_name": "Acme", "name": "Growth Package 20 hours", "close_date": "2025-11-11", "line_items": []}]
         entries = [

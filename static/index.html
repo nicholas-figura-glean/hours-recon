@@ -136,6 +136,7 @@
     .delta.up-bad, .delta.down-bad { color: var(--artifact-danger); }
     .delta.up-good, .delta.down-good { color: var(--artifact-healthy); }
     .delta.flat { color: var(--artifact-faint); }
+    .hero-drift { display: block; margin-top: 4px; }
 
     /* Sections */
     .section { margin-bottom: var(--artifact-space-5); }
@@ -149,16 +150,81 @@
     .empty strong { display: block; color: var(--artifact-text); margin-bottom: 4px; }
 
     /* Needs attention */
-    .attention-list { display: grid; }
-    .attention-item { display: grid; grid-template-columns: 8px minmax(0, 1.1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 14px; padding: 13px var(--artifact-space-4); border-top: 1px solid var(--artifact-border-soft); }
-    .attention-item:first-child { border-top: 0; }
-    .attention-item:hover { background: var(--artifact-surface-subtle); }
-    .attention-mark { width: 8px; height: 8px; border-radius: 50%; background: var(--artifact-medium); }
-    .attention-item.sev0 .attention-mark { background: var(--artifact-danger); }
-    .attention-item.sev1 .attention-mark { background: var(--artifact-warning); }
-    .attention-headline { font-weight: 680; }
-    .attention-account { color: var(--artifact-muted); font-size: 12px; }
-    .attention-action { color: var(--artifact-muted); font-size: 13px; }
+    /* One worklist row is the unit of work: hours left, which client, the pace
+       that clears the cliff, and the decision. Nothing else earns a column. */
+    .worklist { display: grid; }
+    .worklist-row { display: grid; grid-template-columns: 8px 92px minmax(0, 1fr) minmax(0, 168px) auto; align-items: center; gap: 14px; padding: 13px var(--artifact-space-4); border-top: 1px solid var(--artifact-border-soft); }
+    .worklist-row:first-child { border-top: 0; }
+    .worklist-row:hover { background: var(--artifact-surface-subtle); }
+    .worklist-mark { width: 8px; height: 8px; border-radius: 50%; background: var(--artifact-medium); }
+    .worklist-row.sev0 .worklist-mark { background: var(--artifact-danger); }
+    .worklist-row.sev1 .worklist-mark { background: var(--artifact-warning); }
+    .worklist-row.sev3 .worklist-mark { background: var(--artifact-border); }
+    .worklist-row.conceded { opacity: 0.72; }
+    .worklist-hours { display: grid; gap: 1px; }
+    .worklist-hours strong { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .worklist-hours span { color: var(--artifact-faint); font-size: 11px; }
+    .worklist-body { display: grid; gap: 2px; min-width: 0; }
+    .worklist-name { font-weight: 680; text-align: left; }
+    .worklist-meta { color: var(--artifact-muted); font-size: 12px; }
+    /* The recommendation gets its own line rather than trailing the deadline: run
+       together they read as one long sentence nobody finishes. */
+    .worklist-action { color: var(--artifact-faint); font-size: 12px; line-height: 1.45; }
+    /* The pace column is the instruction. It is set apart so the eye can run down
+       it and read the week's commitments without touching any other column. */
+    .worklist-pace { display: grid; gap: 1px; padding-left: var(--artifact-space-3); border-left: 1px solid var(--artifact-border-soft); }
+    .worklist-pace strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .worklist-pace strong.quiet { font-weight: 600; color: var(--artifact-faint); }
+    .worklist-pace span { color: var(--artifact-faint); font-size: 11px; }
+    .worklist-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+    /* Signal chips carry what makes one at-risk account different from another:
+       required rate, observed pace, whether the AIOM has ever worked it. */
+    .signal-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+    .signal { display: inline-flex; align-items: center; min-height: 20px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 640; background: var(--artifact-surface-subtle); color: var(--artifact-muted); border: 1px solid var(--artifact-border-soft); white-space: nowrap; }
+    .signal.warn { color: var(--artifact-warning); background: var(--artifact-warning-soft); border-color: color-mix(in srgb, var(--artifact-warning) 26%, var(--artifact-border)); }
+    .signal.bad { color: var(--artifact-danger); background: var(--artifact-danger-soft); border-color: color-mix(in srgb, var(--artifact-danger) 26%, var(--artifact-border)); }
+    .signal.good { color: var(--artifact-healthy); background: var(--artifact-healthy-soft); border-color: color-mix(in srgb, var(--artifact-healthy) 26%, var(--artifact-border)); }
+    .signal.corrected { color: var(--artifact-accent); background: color-mix(in srgb, var(--artifact-accent) 10%, var(--artifact-surface)); border-color: color-mix(in srgb, var(--artifact-accent) 28%, var(--artifact-border)); }
+    /* Reference behind a fold: on-track clients and the full audit table, so
+       neither competes with the decisions above. */
+    .fold { margin-top: var(--artifact-space-4); }
+    .fold > summary { padding: var(--artifact-space-3) var(--artifact-space-4); }
+    .fold .disclosure-body { padding: 0 0 var(--artifact-space-3); }
+    .fold .disclosure-body > .controls { padding: var(--artifact-space-3) var(--artifact-space-4) 0; }
+    .fold .disclosure-body > .source-note { padding: 0 var(--artifact-space-4); }
+    .fold .worklist-row:first-child { border-top: 0; }
+
+    /* ---------- Pi command strip ---------- */
+    .command-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px var(--artifact-space-4); margin-bottom: var(--artifact-space-3); border: 1px solid var(--artifact-border-soft); border-radius: var(--artifact-radius); background: var(--artifact-surface-subtle); }
+    .command-strip-label { font-size: 11px; font-weight: 680; letter-spacing: 0.06em; text-transform: uppercase; color: var(--artifact-faint); }
+    .command-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .command-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--artifact-border); background: var(--artifact-bg); color: var(--artifact-text); font: inherit; font-size: 12px; font-weight: 620; cursor: pointer; }
+    .command-chip:hover { border-color: var(--artifact-accent); color: var(--artifact-accent); }
+    .command-chip .command-count { font-size: 11px; font-weight: 700; color: var(--artifact-accent); }
+    .command-chip.urgent { border-color: color-mix(in srgb, var(--artifact-warning) 40%, var(--artifact-border)); background: var(--artifact-warning-soft); }
+    .command-feedback { font-size: 12px; color: var(--artifact-healthy); font-weight: 620; }
+
+    /* ---------- This week ---------- */
+    .this-week-summary { display: flex; flex-wrap: wrap; gap: var(--artifact-space-4); align-items: baseline; }
+    .this-week-figure { display: flex; flex-direction: column; gap: 2px; }
+    .this-week-figure strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+    .this-week-figure span { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--artifact-faint); font-weight: 660; }
+    /* Session tiles are still used by the activity catalog, the delivery panel, and
+       the ask queue, so this stays even though the old "This week" list is gone. */
+    .this-week-list { display: flex; flex-direction: column; gap: 8px; margin-top: var(--artifact-space-3); }
+    .week-session { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 11px var(--artifact-space-3); border: 1px solid var(--artifact-border-soft); border-radius: var(--artifact-radius); background: var(--artifact-surface); }
+    .week-session-hours { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .week-session-body strong { display: block; }
+    .week-session-meta { display: block; color: var(--artifact-muted); font-size: 12px; }
+    .week-session-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+
+    /* ---------- Ask queue ---------- */
+    .ask-queue { display: flex; flex-direction: column; gap: 8px; }
+    .ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px var(--artifact-space-3); border: 1px solid var(--artifact-border-soft); border-radius: var(--artifact-radius); }
+    .ask-row.needs_review { border-color: color-mix(in srgb, var(--artifact-warning) 40%, var(--artifact-border)); background: var(--artifact-warning-soft); }
+    .ask-row-meta { display: block; color: var(--artifact-muted); font-size: 12px; }
+    .field-wide { grid-column: 1 / -1; }
+    #askForm textarea { width: 100%; min-height: 190px; font: inherit; font-size: 13px; line-height: 1.5; padding: 10px; border-radius: var(--artifact-radius); border: 1px solid var(--artifact-border); background: var(--artifact-bg); color: var(--artifact-text); resize: vertical; }
 
     /* Burn-down planner */
     .projection-panel { overflow: hidden; }
@@ -681,8 +747,12 @@
       .projection-controls, .projection-summary { grid-template-columns: 1fr; }
       .projection-chart { min-height: 190px; }
       .checkbox { align-items: center; padding: 0; }
-      .attention-item { grid-template-columns: 8px 1fr; }
-      .attention-action, .attention-item .button { grid-column: 2 / -1; }
+      .worklist-row { grid-template-columns: 8px 78px 1fr; }
+      .worklist-pace { grid-column: 2 / -1; padding-left: 0; border-left: 0; }
+      .worklist-actions { grid-column: 2 / -1; justify-content: flex-start; }
+      .week-session { grid-template-columns: 52px 1fr; }
+      .week-session-actions { grid-column: 1 / -1; justify-content: flex-start; }
+      .ask-row { grid-template-columns: 1fr; }
       .risk-row { grid-template-columns: 84px minmax(50px, 1fr) 82px; }
       .exception { grid-template-columns: 1fr; }
       .detail-dialog { width: 100vw; height: 100vh; border-radius: 0; border: 0; }
@@ -708,9 +778,23 @@
       <div class="actions">
         <span class="sync" id="syncChip"><span class="status-dot"></span><span id="syncText">Loading</span></span>
         <button class="button secondary" id="arrangeToggle" data-action="layout-arrange" type="button" aria-pressed="false">Arrange</button>
-        <button class="button" id="refreshButton" data-action="refresh" type="button">Refresh</button>
+        <!-- Label is set from the data mode in renderSourceControls(). In MCP mode
+             this button reprocesses the local snapshot and cannot call a source
+             system, so it must not say "Refresh". -->
+        <button class="button secondary" id="refreshButton" data-action="refresh" type="button">Reload</button>
+        <button class="button" id="sourceRefreshButton" data-action="copy-command" data-command="Run Hours Recon MCP refresh" type="button" hidden>Refresh from source</button>
       </div>
     </header>
+
+    <!-- Every external action this dashboard can prepare but not perform. These
+         used to surface only inside a stale-data banner or a panel that was hidden
+         until it already had content, which made the Pi half of the workflow
+         invisible on a good day. -->
+    <div class="command-strip" id="commandStrip" hidden>
+      <span class="command-strip-label">In Glean Pi:</span>
+      <div class="command-chips" id="commandChips"></div>
+      <span class="command-feedback" id="commandFeedback" role="status"></span>
+    </div>
 
     <div class="arrange-bar" id="arrangeBar" hidden>
       <p><strong>Arrange mode.</strong> Drag a tile by its handle, or focus a handle and use the arrow keys. Your layout saves automatically.</p>
@@ -734,12 +818,64 @@
     </section>
     <p class="hero-footnote" id="heroFootnote"></p>
 
-    <section class="section" id="attentionSection" data-slot="attention" data-layout-group="sections" hidden>
+    <!-- One worklist, not three views of the same eight rows. "This week",
+         "Needs attention", and "All clients" each re-rendered the same accounts
+         with a different emphasis, so the reader had to reconcile them by hand.
+         This section is the whole daily loop: one row per client, urgent first,
+         each carrying the pace that clears its cliff and the decision that
+         resolves it. Reference views live behind the fold at the bottom. -->
+    <section class="section" id="worklistSection" data-slot="worklist" data-layout-group="sections">
       <div class="section-title">
-        <div><h2>Needs attention</h2><p>Hours being lost now, most costly first</p></div>
-        <p class="source-note" id="attentionCount"></p>
+        <div><h2>This week</h2><p id="worklistSubtitle">Who to book, and the weekly pace that clears each cliff</p></div>
+        <p class="source-note" id="worklistMeta"></p>
       </div>
-      <div class="panel"><div class="attention-list" id="attentionList"></div></div>
+      <div class="panel">
+        <div class="panel-body">
+          <div class="this-week-summary" id="worklistSummary"></div>
+          <div class="worklist" id="worklistRows"></div>
+          <div class="empty" id="worklistEmpty" hidden></div>
+          <p class="source-note" id="worklistCaveat"></p>
+        </div>
+      </div>
+
+      <!-- Queued capacity requests. Reviewed here, sent by Glean Pi through the
+           user's own Slack identity. Queueing never claims a message was sent. -->
+      <div class="panel" id="askQueuePanel" style="margin-top: var(--artifact-space-4);" hidden>
+        <div class="panel-head">
+          <div><h2>Asks waiting to send</h2><p class="source-note" id="askQueueNote"></p></div>
+          <span class="pill" id="askQueueCount">0</span>
+        </div>
+        <div class="panel-body"><div class="ask-queue" id="askQueueList"></div></div>
+      </div>
+
+      <!-- Clients with no cliff inside 90 days, and the full audit table. Both
+           are reference, not decisions, so neither competes with the worklist. -->
+      <details class="disclosure fold" id="worklistFold">
+        <summary>
+          <div class="disclosure-title">
+            <strong id="foldTitle">All clients</strong>
+            <span id="foldSummary">On-track clients and the full comparison table</span>
+          </div>
+          <span class="pill" id="foldCount">0</span>
+        </summary>
+        <div class="disclosure-body">
+          <div class="worklist" id="worklistOnTrack"></div>
+          <div class="controls">
+            <div class="field"><label for="search">Search</label><input id="search" type="search" placeholder="Client or project name"></div>
+            <div class="field"><label for="riskFilter">Status</label><select id="riskFilter"><option value="all">Any status</option><option value="overage">Over budget</option><option value="expired">Expired</option><option value="critical">Expires in 30 days</option><option value="high">Expires in 60 days</option><option value="medium">Expires in 90 days</option><option value="healthy">Healthy</option><option value="exhausted">Fully used</option><option value="none">No package</option></select></div>
+            <div class="field"><label for="sort">Sort by</label><select id="sort"><option value="risk">Most urgent</option><option value="expiration">Expiring soonest</option><option value="remaining">Most hours left</option><option value="name">Client name</option></select></div>
+            <label class="checkbox"><input id="weeklyOnly" type="checkbox"> Not touched this week</label>
+          </div>
+          <p class="source-note" id="resultCount"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Client</th><th scope="col">Status</th><th scope="col" class="number">Remaining (h)</th><th scope="col" class="number" title="Unused hours expiring within 90 days">At risk (h)</th><th scope="col">First deadline</th><th scope="col" class="number">Sold (h)</th><th scope="col" class="number">Delivered (h)</th><th scope="col">Week to date</th></tr></thead>
+              <tbody id="accountRows"></tbody>
+            </table>
+          </div>
+          <div class="empty" id="accountEmpty" hidden><strong>Nothing matches these filters.</strong>Try clearing the search or status filter.</div>
+        </div>
+      </details>
     </section>
 
     <section class="section" id="projectionSection" data-slot="projection" data-layout-group="sections">
@@ -783,6 +919,19 @@
         </div>
         <div class="empty" id="projectionEmpty" hidden><strong>No remaining hours to plan.</strong>Every package is spent or already expired.</div>
       </div>
+
+      <!-- Five sibling panels used to stack here, each answering a question about
+           one client while occupying page-level space. They are reference for the
+           plan above, so they collapse into one fold instead of five headings. -->
+      <details class="disclosure fold" id="planningFold">
+        <summary>
+          <div class="disclosure-title">
+            <strong>Planning detail</strong>
+            <span>What the hours can buy, who delivers them, the dated agenda, and what you have stopped chasing</span>
+          </div>
+          <span class="pill" id="planningFoldCount">0</span>
+        </summary>
+        <div class="disclosure-body">
 
       <div class="panel projection-panel" id="catalogPanel" style="margin-top: var(--artifact-space-4);" hidden>
         <div class="panel-head">
@@ -853,37 +1002,20 @@
           <div class="plan-suggestions" id="planSuggestionsList" style="margin-top: var(--artifact-space-3);"></div>
         </div>
       </div>
-    </section>
-
-    <section class="section" data-slot="accounts" data-layout-group="sections">
-      <div class="section-title"><div><h2>All accounts</h2><p id="resultCount"></p></div></div>
-      <div class="panel">
-        <div class="controls">
-          <div class="field"><label for="search">Search</label><input id="search" type="search" placeholder="Account or project name"></div>
-          <div class="field"><label for="riskFilter">Status</label><select id="riskFilter"><option value="all">Any status</option><option value="overage">Over</option><option value="expired">Expired</option><option value="critical">Expires in 30 days</option><option value="high">Expires in 60 days</option><option value="medium">Expires in 90 days</option><option value="healthy">Healthy</option><option value="exhausted">Fully used</option><option value="none">No package</option></select></div>
-          <div class="field"><label for="sort">Sort by</label><select id="sort"><option value="risk">Most urgent</option><option value="expiration">Expiring soonest</option><option value="remaining">Most hours left</option><option value="name">Account name</option></select></div>
-          <label class="checkbox"><input id="weeklyOnly" type="checkbox"> No time logged this week</label>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Account</th><th scope="col">Status</th><th scope="col" class="number">Remaining</th><th scope="col" class="number">At risk</th><th scope="col" class="number">Sold</th><th scope="col" class="number">Delivered</th><th scope="col">This week</th></tr></thead>
-            <tbody id="accountRows"></tbody>
-          </table>
-        </div>
-        <div class="empty" id="accountEmpty" hidden><strong>Nothing matches these filters.</strong>Try clearing the search or status filter.</div>
-      </div>
+      </details>
     </section>
 
     <section class="overview-grid" data-slot="overview" data-layout-group="sections">
       <article class="panel" data-slot="risk" data-layout-group="overview_panels">
         <div class="panel-head">
-          <div><h2>Where the remaining hours sit</h2><p class="source-note">Unused hours grouped by how soon they expire</p></div>
+          <div><h2>Where the remaining hours sit</h2><p class="source-note">Unused hours grouped by how soon they expire. “At risk” is everything inside 90 days.</p></div>
           <span class="source-note" id="asOf"></span>
         </div>
         <div class="panel-body"><div class="risk-bars" id="riskBars"></div></div>
       </article>
       <article class="panel" data-slot="weekly" data-layout-group="overview_panels">
-        <div class="panel-head"><div><h2>This week</h2><p class="source-note" id="weeklyRange">Monday to today</p></div></div>
+        <div class="panel-head"><div><h2>Week to date</h2><p class="source-note" id="weeklyRange">Monday to today</p></div></div>
         <div class="panel-body"><div class="weekly-grid" id="weeklyStats"></div><p class="source-note" id="weeklyNote" hidden></p></div>
       </article>
     </section>
@@ -963,6 +1095,28 @@
     </form>
   </dialog>
 
+  <dialog class="prompt-dialog" id="askDialog" aria-labelledby="askTitle">
+    <form class="prompt-shell" id="askForm" method="dialog">
+      <div class="prompt-head">
+        <h2 id="askTitle">Ask for hours</h2>
+        <p id="askDescription"></p>
+      </div>
+      <div class="prompt-fields">
+        <div class="field"><label for="askRecipient">Send to</label><input id="askRecipient" type="text" placeholder="name, email, @handle, or #channel"></div>
+        <div class="field"><label for="askHours">Hours</label><input id="askHours" type="number" min="0.25" max="168" step="0.25"></div>
+        <div class="field"><label for="askWeek">Week starting</label><input id="askWeek" type="date"></div>
+        <div class="field field-wide"><label for="askMessage">Message</label><textarea id="askMessage" rows="10" spellcheck="true"></textarea></div>
+      </div>
+      <p class="source-note" id="askBasis"></p>
+      <p class="prompt-error" id="askError"></p>
+      <div class="prompt-actions">
+        <button class="button secondary" type="button" data-action="ask-cancel">Cancel</button>
+        <button class="button secondary" type="button" data-action="ask-copy">Copy instead</button>
+        <button class="button" type="button" data-action="ask-queue">Queue for Glean Pi</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="execution-dialog" id="executionDialog" aria-labelledby="executionTitle">
     <div class="execution-shell">
       <header class="execution-header">
@@ -985,9 +1139,63 @@
       arranging: false,
       dragging: null,
       projection: { mode: 'portfolio', accountId: null, window: '8w', weeklyHours: '', targetDate: '', custom: null, portfolio: null, request: 0, timer: null },
-      agenda: { weeklyHours: '', maxPerAccount: '', weeks: '8', data: null, timer: null },
+      agenda: { weeklyHours: '', maxPerAccount: '', weeks: '8', data: null, timer: null, key: '' },
       filters: { search: '', risk: 'all', weeklyOnly: false, sort: 'risk' },
+      ask: null,
+      routing: false,
     };
+
+    /* ---------- Remembered preferences ----------
+       Layout already persisted server-side, so the dashboard remembered where a
+       tile was dragged but not that the operator always plans at 2h per client
+       per week. For a tool opened every morning, that meant retyping the same
+       planning assumptions before the numbers meant anything. */
+    const PREF_KEY = 'hours-recon.preferences.v1';
+
+    function loadPreferences() {
+      let stored = null;
+      try {
+        stored = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
+      } catch (error) {
+        stored = null; // A corrupt preference must never block the dashboard.
+      }
+      if (!stored || typeof stored !== 'object') return;
+      const projection = stored.projection || {};
+      const agenda = stored.agenda || {};
+      const filters = stored.filters || {};
+      if (['portfolio', 'client'].includes(projection.mode)) state.projection.mode = projection.mode;
+      if (['4w', '8w', '13w'].includes(projection.window)) state.projection.window = projection.window;
+      if (typeof projection.weeklyHours === 'string') state.projection.weeklyHours = projection.weeklyHours;
+      // A saved "finish by" date in the past is worse than no default at all.
+      if (typeof projection.targetDate === 'string' && projection.targetDate >= new Date().toISOString().slice(0, 10)) {
+        state.projection.targetDate = projection.targetDate;
+      }
+      if (typeof agenda.weeklyHours === 'string') state.agenda.weeklyHours = agenda.weeklyHours;
+      if (typeof agenda.maxPerAccount === 'string') state.agenda.maxPerAccount = agenda.maxPerAccount;
+      if (typeof agenda.weeks === 'string') state.agenda.weeks = agenda.weeks;
+      if (typeof filters.search === 'string') state.filters.search = filters.search;
+      if (typeof filters.risk === 'string') state.filters.risk = filters.risk;
+      if (typeof filters.sort === 'string') state.filters.sort = filters.sort;
+      state.filters.weeklyOnly = filters.weeklyOnly === true;
+    }
+
+    function savePreferences() {
+      try {
+        localStorage.setItem(PREF_KEY, JSON.stringify({
+          projection: {
+            mode: state.projection.mode, window: state.projection.window,
+            weeklyHours: state.projection.weeklyHours, targetDate: state.projection.targetDate,
+          },
+          agenda: {
+            weeklyHours: state.agenda.weeklyHours, maxPerAccount: state.agenda.maxPerAccount,
+            weeks: state.agenda.weeks,
+          },
+          filters: { ...state.filters },
+        }));
+      } catch (error) {
+        /* Private browsing or a full quota. Losing a preference is not an error. */
+      }
+    }
     const riskOrder = { overage: 0, expired: 1, critical: 2, high: 3, medium: 4, healthy: 5, exhausted: 6, none: 7 };
     const $ = selector => document.querySelector(selector);
     const fmt = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(Number(value || 0));
@@ -1008,7 +1216,7 @@
     /* ---------- Plain language ---------- */
     // Internal vocabulary stays in the data layer. Everything a person reads is
     // translated here exactly once.
-    const RISK_LABELS = { overage: 'Over', expired: 'Expired', critical: '≤30 days', high: '≤60 days', medium: '≤90 days', healthy: 'Healthy', exhausted: 'Fully used', none: 'No package' };
+    const RISK_LABELS = { overage: 'Over budget', expired: 'Expired', critical: '≤30 days', high: '≤60 days', medium: '≤90 days', healthy: 'Healthy', exhausted: 'Fully used', none: 'No package' };
     const DIMENSION_LABELS = {
       entitlement_source: 'Where the hours came from',
       hours_mapping: 'How hours were counted',
@@ -1088,26 +1296,108 @@
 
     async function refreshData() {
       const button = $('#refreshButton');
+      const label = button.textContent;
       button.disabled = true;
-      button.textContent = 'Refreshing…';
+      button.textContent = 'Working…';
       $('#syncChip').classList.add('loading');
       setError('');
       try {
         const response = await fetch('/api/refresh', { method: 'POST' });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || `Refresh failed (${response.status})`);
+        if (!response.ok) throw new Error(result.error || `Reload failed (${response.status})`);
         state.data = result;
         state.projection.custom = null;
         state.projection.portfolio = null;
+        state.agenda.key = '';
         render();
-        announce('Data refreshed.');
+        // In MCP mode this reprocessed a local snapshot and could not have called
+        // Salesforce or Rocketlane. Saying "data refreshed" here taught the reader
+        // to trust a number that had not moved.
+        announce(sourceControlCopy(state.data.meta || {}).done);
       } catch (error) {
         setError(`${error.message} You are still seeing the last data that loaded successfully.`);
       } finally {
         button.disabled = false;
-        button.textContent = 'Refresh';
+        button.textContent = label;
         $('#syncChip').classList.remove('loading');
       }
+    }
+
+    /* ---------- Source controls ----------
+       Three modes, three honest verbs. In MCP mode the local process holds no
+       credentials and cannot start a source pull: the button reprocesses the
+       snapshot on disk, and the pull itself belongs to Glean Pi. */
+    function sourceControlCopy(meta) {
+      const mode = String(meta.mode || 'unknown');
+      if (mode === 'demo') {
+        return { label: 'Reload sample data', title: 'Rebuild the built-in example portfolio.', done: 'Sample data rebuilt.', external: false };
+      }
+      if (mode === 'live') {
+        return { label: 'Refresh from Salesforce', title: 'Call the Salesforce and Rocketlane APIs directly.', done: 'Refreshed from the source APIs.', external: false };
+      }
+      return {
+        label: 'Reload snapshot',
+        title: 'Reprocess the snapshot already on disk. This does not call Salesforce or Rocketlane.',
+        done: 'Snapshot reprocessed. The data still covers the same dates — use “Refresh from source” for a new pull.',
+        external: true,
+      };
+    }
+
+    function renderSourceControls(meta, freshness) {
+      const copy = sourceControlCopy(meta || {});
+      const button = $('#refreshButton');
+      button.textContent = copy.label;
+      button.title = copy.title;
+      const external = $('#sourceRefreshButton');
+      external.hidden = !copy.external;
+      if (copy.external) {
+        external.dataset.command = freshness?.action_hint || 'Run Hours Recon MCP refresh';
+        external.title = `Copies “${external.dataset.command}” for Glean Pi, which owns the authenticated session.`;
+      }
+    }
+
+    /* ---------- Glean Pi command strip ----------
+       Everything this dashboard prepares but deliberately cannot perform. These
+       phrases previously appeared only inside a stale-data banner or a panel that
+       stayed hidden until it already had content, so on a healthy day the Pi half
+       of the workflow was invisible. */
+    function piCommands() {
+      const data = state.data || {};
+      const queue = data.remediation_queue || {};
+      const asks = (data.brokering?.queued || []).filter(item => item.status === 'pending');
+      const slack = (queue.slack_outbox || []).filter(item => item.status === 'pending');
+      const source = (queue.source_outbox || []).filter(item => item.status === 'pending');
+      const digests = (data.notifications?.outbox || []).filter(item => item.status === 'pending');
+      const commands = [
+        { key: 'refresh', label: 'Refresh data', command: data.meta?.freshness?.action_hint || 'Run Hours Recon MCP refresh', urgent: data.meta?.freshness?.is_current === false },
+        { key: 'plan', label: 'Plan my hours', command: 'plan my remaining hours' },
+      ];
+      if (asks.length) commands.push({ key: 'asks', label: 'Send asks', command: 'send pending Hours Recon asks', count: asks.length, urgent: true });
+      if (slack.length) commands.push({ key: 'slack', label: 'Send fix messages', command: 'send pending Hours Recon messages', count: slack.length, urgent: true });
+      if (source.length) commands.push({ key: 'source', label: 'Execute source writes', command: 'execute pending Hours Recon source actions', count: source.length, urgent: true });
+      if (digests.length) commands.push({ key: 'digests', label: 'Send digests', command: 'send pending Hours Recon digests', count: digests.length, urgent: true });
+      return commands;
+    }
+
+    function renderCommandStrip() {
+      const commands = piCommands();
+      $('#commandStrip').hidden = commands.length === 0;
+      $('#commandChips').innerHTML = commands.map(item => `<button class="command-chip ${item.urgent ? 'urgent' : ''}" type="button" data-action="copy-command" data-command="${escapeHtml(item.command)}" title="Copies “${escapeHtml(item.command)}”">${escapeHtml(item.label)}${item.count ? `<span class="command-count">${fmt(item.count)}</span>` : ''}</button>`).join('');
+    }
+
+    async function copyCommand(button) {
+      const command = button.dataset.command || '';
+      const feedback = $('#commandFeedback');
+      if (!command) return;
+      try {
+        await writeClipboard(command, 'Clipboard access failed.');
+        feedback.textContent = `Copied “${command}” — paste it to Glean Pi.`;
+        announce(`Copied ${command}`);
+      } catch (error) {
+        feedback.textContent = `${error.message} Say “${command}” to Glean Pi.`;
+      }
+      clearTimeout(state.commandTimer);
+      state.commandTimer = setTimeout(() => { feedback.textContent = ''; }, 6000);
     }
 
     function setError(message) {
@@ -1127,20 +1417,24 @@
       $('#subtitle').textContent = `${requester.name || requester.email || 'Your portfolio'} · hours sold, hours delivered, and what is about to expire.`;
       $('#asOf').textContent = `Through ${fmtDate(freshness.through_date || meta.as_of)}`;
       renderSyncChip(freshness);
+      renderSourceControls(meta, freshness);
       renderFreshnessBanner(freshness);
       renderHero(metrics, freshness);
-      renderAttention();
+      renderWorklist();
       renderProjection();
       renderCatalog();
       renderDelivery();
-      loadAgenda();
+      ensureAgenda();
       renderConcessions();
       renderPlanSuggestions();
+      renderPlanningFold();
       renderAccounts();
       renderRiskBars();
       renderWeekly(metrics, freshness);
       renderRemediation();
       renderNotifications();
+      renderAskQueue();
+      renderCommandStrip();
       applyLayout();
       renderExceptions();
       if (state.selectedId) renderDetail(state.selectedId);
@@ -1174,10 +1468,32 @@
     function deltaChip(entry, betterWhen) {
       if (!entry) return '';
       const delta = Number(entry.delta || 0);
-      if (Math.abs(delta) < 0.05) return '<span class="delta flat">no change</span>';
+      const since = state.data?.trend?.compared_to?.as_of;
+      const when = since ? `since ${fmtShortDate(since)}` : 'since the last refresh';
+      if (Math.abs(delta) < 0.05) return `<span class="delta flat">no change ${escapeHtml(when)}</span>`;
       const rising = delta > 0;
       const good = betterWhen === 'up' ? rising : !rising;
-      return `<span class="delta ${rising ? 'up' : 'down'}-${good ? 'good' : 'bad'}">${rising ? '▲' : '▼'} ${fmt(Math.abs(delta))}h since last refresh</span>`;
+      return `<span class="delta ${rising ? 'up' : 'down'}-${good ? 'good' : 'bad'}">${rising ? '▲' : '▼'} ${fmt(Math.abs(delta))}h ${escapeHtml(when)}</span>`;
+    }
+
+    /* At-risk hours rise for two completely different reasons: hours slipped, or a
+       deadline moved inside the 90-day window while nothing changed. Reporting them
+       as one red arrow makes the calendar look like a regression. An account whose
+       at-risk hours grew while its remaining hours held is the second case. */
+    function atRiskDrift() {
+      let crossed = 0;
+      const accounts = [];
+      for (const account of state.data?.accounts || []) {
+        const fields = account.trend?.fields;
+        if (!fields) continue;
+        const atRisk = Number(fields.at_risk_hours?.delta || 0);
+        const remaining = Number(fields.remaining_hours?.delta || 0);
+        if (atRisk > 0.05 && Math.abs(remaining) < 0.05) {
+          crossed += atRisk;
+          accounts.push(account.name);
+        }
+      }
+      return { crossed: Math.round(crossed * 100) / 100, accounts };
     }
 
     function renderHero(metrics, freshness) {
@@ -1191,8 +1507,14 @@
         : days === 1 ? ' · soonest expires tomorrow'
         : ` · soonest expires in ${days} days`;
       $('#heroContext').innerHTML = atRisk > 0
-        ? `${escapeHtml(`across ${plural(accounts, 'account')}${soonest}`)} ${deltaChip(trend?.at_risk_hours, 'down')}`
+        ? `${escapeHtml(`across ${plural(accounts, 'client')}${soonest}`)} ${deltaChip(trend?.at_risk_hours, 'down')}`
         : `No unused hours expire in the next 90 days. ${deltaChip(trend?.at_risk_hours, 'down')}`;
+      const drift = atRiskDrift();
+      const movement = Number(trend?.at_risk_hours?.delta || 0);
+      if (drift.crossed >= 0.05 && movement > 0) {
+        const share = drift.crossed >= movement - 0.05 ? 'All of that rise is' : `${fmt(drift.crossed)}h of that rise is`;
+        $('#heroContext').innerHTML += `<span class="hero-drift source-note">${escapeHtml(`${share} hours crossing into the 90-day window (${drift.accounts.slice(0, 3).join(', ')}), not new slippage.`)}</span>`;
+      }
       const stats = orderSlots('hero', [
         { slot: 'remaining', label: 'Hours remaining', value: metrics.remaining_hours, field: 'remaining_hours', better: 'up', alert: false },
         { slot: 'overage', label: 'Over budget', value: metrics.overage_hours, field: 'overage_hours', better: 'down', alert: Number(metrics.overage_hours || 0) > 0 },
@@ -1202,28 +1524,211 @@
       const footnotes = [
         `${fmt(metrics.sold_hours)}h sold`,
         `${fmt(metrics.billed_hours)}h delivered`,
-        plural(metrics.account_count, 'account'),
+        plural(metrics.account_count, 'client'),
       ];
+      if (Number(metrics.hours_adjustment || 0) > 0) {
+        footnotes.push(`${fmt(metrics.hours_adjustment)}h corrected from source outstanding`);
+      }
       if (!state.data.trend?.available) footnotes.push('Movement appears after your next refresh');
       else if (state.data.trend.compared_to?.as_of) footnotes.push(`Compared with ${fmtDate(state.data.trend.compared_to.as_of)}`);
       if (freshness.state === 'demo') footnotes.push('Sample data');
       $('#heroFootnote').innerHTML = footnotes.map(item => `<span>${escapeHtml(item)}</span>`).join('');
     }
 
-    function renderAttention() {
-      const items = state.data.attention || [];
-      $('#attentionSection').hidden = items.length === 0;
-      $('#attentionCount').textContent = items.length ? `${plural(items.length, 'item')} across ${plural(state.data.metrics.attention_account_count, 'account')}` : '';
-      patchList($('#attentionList'), items, {
-        key: item => `${item.account_id}:${item.kind}`,
-        className: item => `attention-item sev${item.severity}`,
-        render: (item, node) => {
-          node.innerHTML = `<span class="attention-mark" aria-hidden="true"></span>
-            <div><div class="attention-headline">${escapeHtml(item.headline)}</div><div class="attention-account">${escapeHtml(item.account_name)}</div></div>
-            <p class="attention-action">${escapeHtml(item.action)}</p>
-            <button class="button tiny secondary" type="button" data-action="select-account" data-account-id="${escapeHtml(item.account_id)}">Open</button>`;
-        },
+    // Asking requires the local queue. In demo mode there is no store, and a
+    // button whose only outcome is an error is worse than no button.
+    const canAsk = () => state.data?.brokering?.available === true;
+
+    // A first name is friendlier on a button, but "Ask Nick" is useless when the
+    // reader is also called Nick. Disambiguate with a surname initial instead.
+    function shortAskName(name) {
+      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return 'them';
+      const selfFirst = String(state.data?.meta?.requester?.name || '').trim().split(/\s+/)[0] || '';
+      if (parts.length > 1 && parts[0].toLowerCase() === selfFirst.toLowerCase()) {
+        return `${parts[0]} ${parts[parts.length - 1].slice(0, 1)}.`;
+      }
+      return parts[0];
+    }
+
+    /* ---------- Worklist ---------- */
+    // One row per client, urgent first. This replaces the old "This week" +
+    // "Needs attention" + "All clients" trio, which were three renderings of the
+    // same eight accounts with different emphasis; reconciling them was left to
+    // the reader. Everything a row needs to be acted on is on the row.
+    function worklistWeek() {
+      const agenda = state.agenda.data;
+      const asOf = String(agenda?.as_of || state.data?.meta?.as_of || '');
+      return (agenda?.weeks || []).find(item => item.week_start <= asOf && asOf <= item.week_end)
+        || (agenda?.weeks || [])[0] || null;
+    }
+
+    function worklistRows() {
+      const accounts = state.data.accounts || [];
+      const attention = new Map((state.data.attention || []).map(item => [String(item.account_id), item]));
+      const week = worklistWeek();
+      // An account can hold several sessions in one week; the row asks "how much
+      // time do I owe this client", so they add up rather than compete.
+      const sessions = new Map();
+      (week?.sessions || []).forEach(session => {
+        const key = String(session.account_id);
+        const prior = sessions.get(key);
+        sessions.set(key, prior
+          ? { ...prior, hours: Number(prior.hours || 0) + Number(session.hours || 0) }
+          : { ...session });
       });
+      return accounts.map(account => {
+        const item = attention.get(String(account.id)) || null;
+        const projection = account.projection || {};
+        const days = (account.packages || [])
+          .filter(pkg => Number(pkg.remaining_hours || 0) > 0 && pkg.days_to_expiration !== null)
+          .map(pkg => Number(pkg.days_to_expiration));
+        const remaining = Number(account.remaining_hours || 0);
+        return {
+          id: account.id,
+          account,
+          item,
+          session: sessions.get(String(account.id)) || null,
+          severity: item ? Number(item.severity ?? 2) : 9,
+          remaining,
+          pace: Number(projection.required_weekly_hours || 0),
+          deadline: projection.first_deadline || null,
+          soonest: days.length ? Math.min(...days) : null,
+          // A client earns a place on the worklist by losing hours, not by existing.
+          urgent: !account.conceded && remaining > 0 && (
+            Boolean(item)
+            || Number(account.at_risk_hours || 0) > 0
+            || Number(account.overage_hours || 0) > 0
+          ),
+        };
+      }).sort((a, b) => a.severity - b.severity
+        || (riskOrder[a.account.risk] ?? 99) - (riskOrder[b.account.risk] ?? 99)
+        || Number(b.account.at_risk_hours || 0) - Number(a.account.at_risk_hours || 0)
+        || a.account.name.localeCompare(b.account.name));
+    }
+
+    function worklistRowClass(row) {
+      return [
+        'worklist-row',
+        `sev${row.item ? Math.min(2, Number(row.item.severity ?? 2)) : 3}`,
+        row.account.conceded ? 'conceded' : '',
+      ].filter(Boolean).join(' ');
+    }
+
+    function renderWorklistRow(row, node) {
+      const { account, item, session } = row;
+      const dataCoversToday = state.data.meta.freshness?.covers_today !== false;
+      const chips = [];
+      // The required rate has its own column now, so repeating it as a chip made
+      // every row say the same number twice. Pace-now, lift, and the next phase
+      // are what actually differentiate one at-risk client from another.
+      (item?.signals || [])
+        .filter(signal => !String(signal.label || '').toLowerCase().startsWith('needs '))
+        .forEach(signal => chips.push(`<span class="signal ${escapeHtml(signal.tone)}">${escapeHtml(signal.label)}</span>`));
+      // "No time logged" on every row carries no information. It is shown only
+      // where it is unusual: a client with hours still to burn.
+      if (dataCoversToday && row.remaining > 0 && !account.conceded && !account.weekly?.account_active_current) {
+        chips.push('<span class="signal warn">not touched this week</span>');
+      }
+      if (account.conceded) chips.push('<span class="signal">not being chased</span>');
+      const adjusted = Number(account.hours_adjustment || 0);
+      if (adjusted > 0) {
+        const reason = account.hours_adjustment_detail?.reason || 'Source hours corrected';
+        chips.push(`<span class="signal corrected" title="${escapeHtml(reason)}">corrected −${fmt(adjusted)}h</span>`);
+      }
+      const deadline = row.deadline
+        ? `expires ${fmtSmartDate(row.deadline)}${row.soonest !== null ? ` · ${row.soonest <= 0 ? 'today' : `in ${row.soonest} days`}` : ''}`
+        : 'no deadline set';
+      // The pace is the whole point of the row. "43h expires in 79 days" is a fact
+      // the reader has to do arithmetic on; "book 3.8h/wk" is an instruction.
+      const pace = row.pace > 0
+        ? `<strong>book ${fmtRate(row.pace)}h/wk</strong>`
+        : '<strong class="quiet">no pace needed</strong>';
+      const planned = Number(session?.hours || 0);
+      const buttons = [
+        canAsk()
+          ? `<button class="button tiny" type="button" data-action="ask-open" data-account-id="${escapeHtml(account.id)}"${item?.broker?.email ? ` data-recipient="${escapeHtml(item.broker.email)}"` : ''}${planned > 0 ? ` data-hours="${escapeHtml(String(planned))}"` : ''}${session?.week_start ? ` data-week="${escapeHtml(session.week_start)}"` : ''}${session?.next_phase ? ` data-phase="${escapeHtml(session.next_phase)}"` : ''} title="${escapeHtml(item?.broker?.name ? `Draft an ask to ${item.broker.name}` : 'Draft an ask for these hours')}">Ask${item?.broker?.name ? ` ${escapeHtml(shortAskName(item.broker.name))}` : ''}</button>`
+          : '',
+        `<button class="button tiny secondary" type="button" data-action="hours-correct" data-account-id="${escapeHtml(account.id)}">${adjusted > 0 ? 'Edit hours' : 'Correct hours'}</button>`,
+        item?.can_concede
+          ? `<button class="button tiny secondary" type="button" data-action="concede-prompt" data-account-id="${escapeHtml(account.id)}" title="Record a reasoned decision to stop chasing these hours">Stop chasing</button>`
+          : '',
+        account.conceded
+          ? `<button class="button tiny secondary" type="button" data-action="release-concession" data-account-id="${escapeHtml(account.id)}">Chase again</button>`
+          : '',
+      ].filter(Boolean).join('');
+      const hoursBasis = adjusted > 0
+        ? `source ${fmt(account.source_remaining_hours)}h · corrected −${fmt(adjusted)}h`
+        : `left of ${fmt(account.sold_hours)}h`;
+      node.dataset.accountRow = account.id;
+      node.innerHTML = `<span class="worklist-mark" aria-hidden="true"></span>
+        <div class="worklist-hours"><strong>${fmt(row.remaining)}h</strong><span>${escapeHtml(hoursBasis)}</span></div>
+        <div class="worklist-body">
+          <button class="link-button worklist-name" type="button" data-action="select-account" data-account-id="${escapeHtml(account.id)}">${escapeHtml(account.name)}</button>
+          <span class="worklist-meta">${escapeHtml(deadline)}</span>
+          ${item?.action ? `<span class="worklist-action">${escapeHtml(item.action)}</span>` : ''}
+          ${chips.length ? `<span class="signal-chips">${chips.join('')}</span>` : ''}
+        </div>
+        <div class="worklist-pace">${pace}<span>${planned > 0 ? `${fmt(planned)}h planned this week` : 'nothing planned this week'}</span></div>
+        <div class="worklist-actions">${buttons}</div>`;
+    }
+
+    function renderWorklist() {
+      const rows = worklistRows();
+      const urgent = rows.filter(row => row.urgent);
+      const rest = rows.filter(row => !row.urgent);
+      const week = worklistWeek();
+      const agenda = state.agenda.data;
+      const delivery = state.data?.delivery || {};
+      const selfShare = Number(delivery.self_share_pct || 0) / 100;
+
+      const planned = Number(week?.planned_hours || 0);
+      const paceTotal = urgent.reduce((sum, row) => sum + row.pace, 0);
+      $('#worklistSummary').innerHTML = [
+        `<div class="this-week-figure"><strong>${fmtRate(paceTotal)}h</strong><span>to book this week</span></div>`,
+        `<div class="this-week-figure"><strong>${plural(urgent.length, 'client')}</strong><span>needing you</span></div>`,
+        selfShare > 0 && planned > 0
+          ? `<div class="this-week-figure"><strong>${fmtRate(planned * selfShare)}h</strong><span>your share at the current mix</span></div>`
+          : '',
+        agenda?.weekly_hours
+          ? `<div class="this-week-figure"><strong>${fmtRate(agenda.weekly_hours)}h</strong><span>weekly rate being planned</span></div>`
+          : '',
+      ].filter(Boolean).join('');
+
+      $('#worklistMeta').textContent = week
+        ? `Week of ${fmtDate(week.week_start)} — ${fmtDate(week.week_end)}`
+        : `Through ${fmtDate(state.data.meta.freshness?.through_date || state.data.meta.as_of)}`;
+
+      const empty = $('#worklistEmpty');
+      empty.hidden = urgent.length > 0;
+      if (!urgent.length) {
+        empty.innerHTML = rows.length
+          ? '<strong>Nothing is at risk this week.</strong>No client has hours expiring inside 90 days. On-track clients are in the fold below.'
+          : '<strong>No clients yet.</strong>Run a refresh to load your portfolio.';
+      }
+      patchList($('#worklistRows'), urgent, {
+        key: row => row.id,
+        tag: 'article',
+        className: worklistRowClass,
+        render: renderWorklistRow,
+      });
+      patchList($('#worklistOnTrack'), rest, {
+        key: row => row.id,
+        tag: 'article',
+        className: worklistRowClass,
+        render: renderWorklistRow,
+      });
+
+      $('#foldCount').textContent = rest.length ? `${rest.length} on track` : 'Reference';
+      $('#foldSummary').textContent = rest.length
+        ? `${plural(rest.length, 'client')} with no cliff inside 90 days, plus the full comparison table`
+        : 'The full comparison table';
+
+      const lost = Number(week?.lost_hours || 0);
+      $('#worklistCaveat').textContent = [
+        lost > 0 ? `${fmt(lost)}h expire unused this week at the planned rate.` : '',
+        'Capacity only — nothing here is booked and no calendar was consulted.',
+      ].filter(Boolean).join(' ');
     }
 
     /* ---------- Burn-down planner ---------- */
@@ -1464,12 +1969,15 @@
       state.projection.targetDate = $('#projectionTargetDate').value;
       state.projection.custom = null;
       state.projection.portfolio = null;
+      savePreferences();
+      syncRoute();
       clearTimeout(state.projection.timer);
       // The activity menu depends only on the selected client, never on the
       // capacity inputs, so it is refreshed before any scenario fetch.
       renderCatalog();
       renderDelivery();
       renderConcessions();
+      renderPlanningFold();
       if (state.projection.window === '8w' && state.projection.weeklyHours === '' && !state.projection.targetDate) {
         renderProjection();
         return;
@@ -1543,6 +2051,18 @@
     /* ---------- Adoption OS catalog ---------- */
     // Names what the remaining hours are supposed to buy. This is a recommended
     // shape from Glean's scoping deck, not an entitlement, so the copy says so.
+    // The fold's badge has to name what is inside it, or a collapsed drawer reads
+    // as an empty one. These five views are reference for the plan above, so they
+    // are counted, not stacked as five page-level headings.
+    function renderPlanningFold() {
+      const panels = ['#catalogPanel', '#deliveryPanel', '#agendaPanel', '#concessionPanel', '#planSuggestionsPanel'];
+      const shown = panels.filter(id => { const node = $(id); return node && !node.hidden; }).length;
+      const fold = $('#planningFold');
+      if (!fold) return;
+      fold.hidden = shown === 0;
+      $('#planningFoldCount').textContent = plural(shown, 'view');
+    }
+
     function renderCatalog() {
       const panel = $('#catalogPanel');
       const portfolioMode = state.projection.mode === 'portfolio';
@@ -1584,7 +2104,7 @@
       }).join('');
 
       if (portfolioMode) {
-        $('#catalogTemplate').textContent = `${plural(catalog.accounts_analyzed, 'account')}`;
+        $('#catalogTemplate').textContent = `${plural(catalog.accounts_analyzed, 'client')}`;
         $('#catalogHeadline').textContent = 'Delivered hours against the recommended Adoption OS shape, pooled across the portfolio. Pick a client to see the named activities.';
         $('#catalogMenu').innerHTML = '';
         $('#catalogNote').textContent = 'Recommended shape only — hours can be realigned to client priorities.';
@@ -1705,6 +2225,23 @@
     // The synthesis panel: dated weeks carrying hours, the activity those hours
     // should buy, and who has delivered there. Portfolio-level by nature, since
     // the whole point is sequencing clients against each other.
+    function agendaKey() {
+      return [state.agenda.weeklyHours, state.agenda.maxPerAccount, state.agenda.weeks || '8'].join('|');
+    }
+
+    // render() used to call loadAgenda() unconditionally, so filtering, conceding,
+    // or reloading refetched and rebuilt the agenda even when none of its inputs
+    // had changed. The plan now refetches only when the plan actually differs.
+    function ensureAgenda({ force = false } = {}) {
+      if (!force && state.agenda.data && state.agenda.key === agendaKey()) {
+        renderAgenda();
+        renderPlanningFold();
+        renderWorklist();
+        return Promise.resolve();
+      }
+      return loadAgenda();
+    }
+
     async function loadAgenda() {
       // Always fetches, regardless of the current mode. Early-returning here left
       // the agenda holding pre-concession data: conceding in client mode skipped
@@ -1714,18 +2251,26 @@
       if (state.agenda.weeklyHours !== '') params.set('weekly_hours', state.agenda.weeklyHours);
       if (state.agenda.maxPerAccount !== '') params.set('max_per_account', state.agenda.maxPerAccount);
       params.set('weeks', state.agenda.weeks || '8');
+      const key = agendaKey();
       try {
         const response = await fetch(`/api/agenda?${params}`);
         const agenda = await response.json();
         if (!response.ok) throw new Error(agenda.error || `Could not build the agenda (${response.status})`);
         state.agenda.data = agenda;
+        state.agenda.key = key;
         renderAgenda();
+        renderPlanningFold();
+        renderWorklist();
       } catch (error) {
         $('#agendaPanel').hidden = true;
         setError(error.message);
       }
     }
 
+    /* ---------- This week ----------
+       The same agenda data, but only the week the operator is standing in, and
+       above everything else. The 90-day totals answer "how bad is it"; this
+       answers "what do I do", which is the question a daily reader arrives with. */
     function renderAgenda() {
       const panel = $('#agendaPanel');
       const agenda = state.agenda.data;
@@ -1784,8 +2329,166 @@
       state.agenda.weeklyHours = $('#agendaWeeklyHours').value;
       state.agenda.maxPerAccount = $('#agendaMaxPerAccount').value;
       state.agenda.weeks = $('#agendaWeekCount').value;
+      savePreferences();
       clearTimeout(state.agenda.timer);
       state.agenda.timer = setTimeout(loadAgenda, 250);
+    }
+
+    /* ---------- Asking for hours ----------
+       Attribution shows most delivered hours come from other people, so the
+       weekly requirement is mostly a brokering job. Every other panel reports;
+       this one asks. The dashboard composes and stores the request; sending it is
+       an explicit, separate step through the operator's own Slack identity in
+       Glean Pi. Queueing never claims a message was sent. */
+    async function openAskDialog(button) {
+      const params = new URLSearchParams({ account_id: button.dataset.accountId || '' });
+      if (button.dataset.hours) params.set('hours', button.dataset.hours);
+      if (button.dataset.week) params.set('week_start', button.dataset.week);
+      if (button.dataset.phase) params.set('phase', button.dataset.phase);
+      if (button.dataset.recipient) params.set('recipient', button.dataset.recipient);
+      setError('');
+      try {
+        const response = await fetch(`/api/brokering/draft?${params}`);
+        const draft = await response.json();
+        if (!response.ok) throw new Error(draft.error || `Could not draft the ask (${response.status})`);
+        state.ask = draft;
+        state.lastFocus = document.activeElement;
+        $('#askTitle').textContent = `Ask for hours on ${draft.account_name}`;
+        $('#askDescription').textContent = draft.recipient
+          ? `Drafted for ${draft.recipient_name || draft.recipient}. Edit anything before queueing.`
+          : 'Nobody has logged time here yet, so choose who to ask.';
+        $('#askRecipient').value = draft.recipient || '';
+        $('#askHours').value = draft.hours || '';
+        $('#askWeek').value = draft.week_start || '';
+        $('#askMessage').value = draft.message || '';
+        $('#askError').textContent = '';
+        $('#askBasis').textContent = [
+          draft.deadline ? `${fmt(draft.basis?.at_risk_hours || 0)}h expire ${fmtDate(draft.deadline)}.` : '',
+          draft.required_weekly_hours ? `Needs ${fmtRate(draft.required_weekly_hours)}h/week.` : '',
+          `Observed pace ${fmtRate(draft.basis?.observed_weekly_hours || 0)}h/week.`,
+          'Queueing stores this locally; Glean Pi sends it from your Slack account.',
+        ].filter(Boolean).join(' ');
+        $('#askDialog').showModal();
+      } catch (error) {
+        setError(error.message);
+      }
+    }
+
+    function closeAskDialog() {
+      const dialog = $('#askDialog');
+      if (dialog.open) dialog.close();
+      state.ask = null;
+      if (state.lastFocus && document.contains(state.lastFocus)) state.lastFocus.focus();
+      state.lastFocus = null;
+    }
+
+    async function queueAsk() {
+      if (!state.ask) return;
+      const body = {
+        account_id: state.ask.account_id,
+        recipient: $('#askRecipient').value.trim(),
+        hours: Number($('#askHours').value || 0),
+        week_start: $('#askWeek').value || null,
+        phase: state.ask.phase || null,
+        message: $('#askMessage').value.trim(),
+      };
+      if (!body.recipient) { $('#askError').textContent = 'Choose who to ask.'; return; }
+      if (!body.message) { $('#askError').textContent = 'The message cannot be empty.'; return; }
+      if (!(body.hours > 0)) { $('#askError').textContent = 'Enter the hours you are asking for.'; return; }
+      try {
+        const response = await fetch('/api/brokering/queue', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '',
+          },
+          body: JSON.stringify(body),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not queue the ask (${response.status})`);
+        state.data.brokering = { ...(state.data.brokering || {}), queued: result.queued || [] };
+        renderAskQueue();
+        renderCommandStrip();
+        closeAskDialog();
+        announce(result.delivery === 'queued_not_sent'
+          ? 'Ask queued. Nothing has been sent yet — tell Glean Pi to send pending Hours Recon asks.'
+          : 'This ask was already queued.');
+      } catch (error) {
+        $('#askError').textContent = error.message;
+      }
+    }
+
+    async function copyAsk() {
+      try {
+        await writeClipboard($('#askMessage').value, 'Clipboard access failed.');
+        $('#askError').textContent = 'Copied. Nothing was queued or sent.';
+      } catch (error) {
+        $('#askError').textContent = error.message;
+      }
+    }
+
+    const ASK_STATUS_LABELS = {
+      pending: 'Waiting for Glean Pi',
+      sending: 'Sending',
+      sent: 'Sent',
+      needs_review: 'Needs review',
+      cancelled: 'Cancelled',
+    };
+
+    function renderAskQueue() {
+      const rows = (state.data?.brokering?.queued || []).filter(item => item.status !== 'cancelled');
+      const panel = $('#askQueuePanel');
+      panel.hidden = rows.length === 0;
+      if (!rows.length) return;
+      const pending = rows.filter(item => item.status === 'pending').length;
+      $('#askQueueCount').textContent = pending ? `${fmt(pending)} to send` : `${fmt(rows.length)}`;
+      $('#askQueueNote').textContent = pending
+        ? `Reviewed and stored locally. Say “${state.data.brokering.command}” in Glean Pi to send them from your Slack account.`
+        : 'Nothing is waiting to send.';
+      $('#askQueueList').innerHTML = rows.map(item => {
+        const meta = [
+          `${fmt(item.hours)}h`,
+          item.week_start ? `week of ${fmtDate(item.week_start)}` : 'no week set',
+          item.phase || '',
+          `queued ${fmtShortDate(String(item.queued_at || '').slice(0, 10))}`,
+        ].filter(Boolean).join(' · ');
+        const link = item.permalink
+          ? `<a class="button tiny secondary" href="${escapeHtml(item.permalink)}" target="_blank" rel="noopener">Open in Slack</a>` : '';
+        const cancel = item.status === 'pending'
+          ? `<button class="button tiny secondary" type="button" data-action="ask-cancel-queued" data-outbox-id="${escapeHtml(item.id)}" data-version="${Number(item.version)}">Remove</button>` : '';
+        return `<div class="ask-row ${escapeHtml(item.status)}">
+          <div>
+            <strong>${escapeHtml(item.recipient_query)} — ${escapeHtml(item.account_name)}</strong>
+            <span class="ask-row-meta">${escapeHtml(meta)}</span>
+            ${item.error ? `<span class="ask-row-meta">${escapeHtml(item.error)}</span>` : ''}
+          </div>
+          <div class="week-session-actions"><span class="check ${item.status === 'sent' ? 'ok' : item.status === 'needs_review' ? 'bad' : 'warn'}">${escapeHtml(ASK_STATUS_LABELS[item.status] || item.status)}</span>${link}${cancel}</div>
+        </div>`;
+      }).join('');
+    }
+
+    async function cancelQueuedAsk(button) {
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/brokering/outbox/${encodeURIComponent(button.dataset.outboxId)}/cancel`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '',
+          },
+          body: JSON.stringify({ expected_version: Number(button.dataset.version) }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not remove the ask (${response.status})`);
+        state.data.brokering = { ...(state.data.brokering || {}), queued: result.queued || [] };
+        renderAskQueue();
+        renderCommandStrip();
+        announce('Ask removed from the queue.');
+      } catch (error) {
+        setError(error.message);
+      } finally {
+        button.disabled = false;
+      }
     }
 
     /* ---------- Concessions ---------- */
@@ -1836,8 +2539,91 @@
       $('#concessionReason').value = '';
     }
 
+    // The decision to stop chasing an account forms while reading the attention
+    // list or an account, not while operating the planner's client selector, so it
+    // is reachable from all three. The mandatory reason is unchanged: without one,
+    // a concession is indistinguishable from forgetting.
+    async function concedeFromPrompt(button) {
+      const accountId = button.dataset.accountId;
+      const account = (state.data.accounts || []).find(item => item.id === accountId);
+      if (!account) return;
+      const values = await openFormDialog({
+        title: `Stop chasing ${account.name}?`,
+        description: `Its ${fmt(account.remaining_hours)}h stay in at-risk hours and in every reported total. Only the plan stops scheduling them.`,
+        fields: [{
+          name: 'reason', label: 'Why stop chasing these hours?', type: 'text',
+          placeholder: 'e.g. 12x lift needed; moving to a renewal conversation',
+        }],
+        confirmLabel: 'Stop chasing',
+      });
+      if (!values) return;
+      await concessionRequest(button, `/api/concessions/${encodeURIComponent(accountId)}/concede`, { reason: values.reason });
+    }
+
     async function releaseConcession(button) {
       await concessionRequest(button, `/api/concessions/${encodeURIComponent(button.dataset.accountId)}/release`, {});
+    }
+
+    async function correctHoursFromPrompt(button) {
+      const accountId = button.dataset.accountId;
+      const account = (state.data.accounts || []).find(item => String(item.id) === String(accountId));
+      if (!account) return;
+      const source = Number(
+        account.source_remaining_hours !== undefined
+          ? account.source_remaining_hours
+          : Number(account.remaining_hours || 0) + Number(account.hours_adjustment || 0)
+      );
+      const active = Number(account.hours_adjustment || 0) > 0;
+      const values = await openFormDialog({
+        title: `${active ? 'Edit' : 'Correct'} outstanding hours for ${account.name}`,
+        description: `Rocketlane and Salesforce currently imply ${fmt(source)}h outstanding. This changes the working balance, not source sold or billed hours.`,
+        fields: [
+          {
+            name: 'corrected_hours', label: 'Correct hours outstanding', type: 'number',
+            value: String(account.remaining_hours ?? source), min: '0', max: String(source), step: '0.25',
+            help: active
+              ? `Enter ${fmt(source)} to remove the correction and use the source total again.`
+              : 'Only use this for delivery that happened but was not logged. Future real time entries still reduce this number.',
+          },
+          {
+            name: 'reason', label: 'Why is the source overstated?', type: 'text',
+            value: account.hours_adjustment_detail?.reason || '',
+            placeholder: 'e.g. historical workshops were delivered but never logged',
+          },
+        ],
+        confirmLabel: active ? 'Update correction' : 'Save correction',
+      });
+      if (!values) return;
+      await hoursCorrectionRequest(button, accountId, values);
+    }
+
+    async function hoursCorrectionRequest(button, accountId, values) {
+      button.disabled = true;
+      setError('');
+      try {
+        const response = await fetch(`/api/hours-adjustments/${encodeURIComponent(accountId)}/set`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '',
+          },
+          body: JSON.stringify({
+            corrected_hours: Number(values.corrected_hours),
+            reason: values.reason,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not correct outstanding hours (${response.status})`);
+        state.data = result;
+        render();
+        await ensureAgenda({ force: true });
+        const account = (state.data.accounts || []).find(item => String(item.id) === String(accountId));
+        announce(Number(account?.hours_adjustment || 0) > 0 ? 'Outstanding hours corrected.' : 'Source hours restored.');
+      } catch (error) {
+        setError(error.message);
+      } finally {
+        button.disabled = false;
+      }
     }
 
     async function concessionRequest(button, url, body) {
@@ -1856,7 +2642,9 @@
         state.data.concessions = result.concessions || [];
         const conceded = new Set(state.data.concessions.map(row => row.account_id));
         (state.data.accounts || []).forEach(item => { item.conceded = conceded.has(item.id); });
-        renderConcessions();
+        // The attention rows carry their own conceded state and guidance, derived
+        // server-side, so they are reloaded rather than patched into agreement.
+        await loadData();
         // The agenda's schedule and its loss figure both change, so it is refetched.
         loadAgenda();
         announce('Plan updated.');
@@ -1870,17 +2658,82 @@
     function setProjectionMode(mode, accountId) {
       state.projection.mode = mode === 'client' ? 'client' : 'portfolio';
       if (accountId) state.projection.accountId = String(accountId);
+      savePreferences();
+      syncRoute();
       renderProjection();
       renderCatalog();
       renderDelivery();
       renderAgenda();
       renderConcessions();
+      renderPlanningFold();
       // A custom capacity or target date must survive the mode switch, so the
       // question the reader was asking is re-answered against the new scope.
       if (state.projection.window !== '8w' || state.projection.weeklyHours !== '' || state.projection.targetDate) {
         clearTimeout(state.projection.timer);
         state.projection.timer = setTimeout(loadProjectionScenario, 0);
       }
+    }
+
+    /* ---------- Addressable state ----------
+       The open account, its tab, and the planner scope lived only in memory, so a
+       view could not be bookmarked, shared with the AE who owns the account, or
+       recovered after a reload. They are now in the URL fragment, which keeps the
+       server stateless and the page a single local document. */
+    function syncRoute() {
+      if (state.routing) return;
+      const parts = new URLSearchParams();
+      if (state.selectedId) {
+        parts.set('account', state.selectedId);
+        if (state.detailTab !== DETAIL_TABS[0]) parts.set('tab', state.detailTab);
+      }
+      if (state.projection.mode === 'client' && state.projection.accountId) {
+        parts.set('plan', state.projection.accountId);
+      }
+      const next = parts.toString();
+      const target = next ? `#${next}` : ' ';
+      if (window.location.hash.slice(1) !== next) {
+        history.replaceState(null, '', next ? target : window.location.pathname + window.location.search);
+      }
+    }
+
+    function applyRoute() {
+      const parts = new URLSearchParams(window.location.hash.slice(1));
+      const accountId = parts.get('account');
+      const tab = parts.get('tab');
+      const plan = parts.get('plan');
+      state.routing = true;
+      try {
+        if (tab && DETAIL_TABS.includes(tab)) state.detailTab = tab;
+        if (plan && (state.data?.accounts || []).some(item => item.id === plan)) {
+          state.projection.mode = 'client';
+          state.projection.accountId = plan;
+          renderProjection();
+          renderCatalog();
+          renderDelivery();
+          renderConcessions();
+          renderPlanningFold();
+        }
+        if (accountId && (state.data?.accounts || []).some(item => item.id === accountId)) {
+          selectAccount(accountId);
+        } else if (state.selectedId) {
+          closeDetail();
+        }
+      } finally {
+        state.routing = false;
+      }
+    }
+
+    function applyPreferencesToInputs() {
+      $('#projectionWindow').value = state.projection.window;
+      $('#projectionWeeklyHours').value = state.projection.weeklyHours;
+      $('#projectionTargetDate').value = state.projection.targetDate;
+      $('#agendaWeeklyHours').value = state.agenda.weeklyHours;
+      $('#agendaMaxPerAccount').value = state.agenda.maxPerAccount;
+      $('#agendaWeekCount').value = state.agenda.weeks || '8';
+      $('#search').value = state.filters.search;
+      $('#riskFilter').value = state.filters.risk;
+      $('#sort').value = state.filters.sort;
+      $('#weeklyOnly').checked = state.filters.weeklyOnly;
     }
 
     function filteredAccounts() {
@@ -1908,7 +2761,7 @@
     function renderAccounts() {
       const rows = filteredAccounts();
       const total = state.data.accounts.length;
-      $('#resultCount').textContent = rows.length === total ? plural(total, 'account') : `${rows.length} of ${total} accounts`;
+      $('#resultCount').textContent = rows.length === total ? plural(total, 'client') : `${rows.length} of ${total} clients`;
       $('#accountEmpty').hidden = rows.length > 0;
       const dataCoversToday = state.data.meta.freshness?.covers_today !== false;
       patchList($('#accountRows'), rows, {
@@ -1919,19 +2772,39 @@
           node.dataset.accountRow = account.id;
           const weekly = account.weekly;
           const trend = account.trend?.fields;
-          const weekClass = !dataCoversToday ? 'unknown' : weekly.account_active_current ? '' : 'gap';
-          const weekMain = !dataCoversToday ? 'Not current' : weekly.account_active_current ? 'Time logged' : 'No time logged';
-          const weekSub = !dataCoversToday ? 'refresh to check' : weekly.aiom_active_current ? 'including yours' : 'none from you';
           const expired = Number(account.expired_unused_hours || 0);
           const overage = Number(account.overage_hours || 0);
+          const projection = account.projection || {};
+          const deadline = projection.first_deadline;
+          // The expiration date decides every action on this row and used to be
+          // reachable only by opening the drawer, while the row spent a line on
+          // project and entry counts that decide nothing.
+          const days = (account.packages || [])
+            .filter(pkg => Number(pkg.remaining_hours || 0) > 0 && pkg.days_to_expiration !== null)
+            .map(pkg => Number(pkg.days_to_expiration));
+          const soonest = days.length ? Math.min(...days) : null;
+          const needed = projection.required_weekly_hours
+            ? `${fmtRate(projection.required_weekly_hours)}h/wk needed` : '';
+          // "No time logged" on all nine rows carried no information. It is shown
+          // only where it is unusual: an account with hours still to burn.
+          const stale = !dataCoversToday;
+          const chase = Number(account.remaining_hours || 0) > 0 && !account.conceded;
+          const untouched = chase && !weekly.account_active_current;
           node.innerHTML = `
-            <td class="account-name"><button class="link-button" type="button" data-action="select-account" data-account-id="${escapeHtml(account.id)}">${escapeHtml(account.name)}</button><span class="account-meta">${escapeHtml(`${plural(account.project_count, 'project')} · ${plural(account.entry_count, 'entry', 'entries')}`)}</span></td>
+            <td class="account-name"><button class="link-button" type="button" data-action="select-account" data-account-id="${escapeHtml(account.id)}">${escapeHtml(account.name)}</button>${account.conceded ? '<span class="account-meta">not being chased</span>' : needed ? `<span class="account-meta">${escapeHtml(needed)}</span>` : ''}</td>
             <td><span class="risk-badge ${account.risk}">${escapeHtml(riskLabel(account.risk))}</span></td>
             <td class="number lead">${fmt(account.remaining_hours)}${expired > 0 ? `<span class="account-meta">${fmt(expired)}h expired</span>` : ''}</td>
             <td class="number lead">${fmt(account.at_risk_hours)}${trend ? `<span class="account-meta">${deltaChipShort(trend.at_risk_hours)}</span>` : ''}</td>
+            <td>${deadline ? `${fmtSmartDate(deadline)}${soonest !== null ? `<span class="account-meta">${escapeHtml(soonest <= 0 ? 'today' : `in ${soonest} days`)}</span>` : ''}` : '—'}</td>
             <td class="number context">${fmt(account.sold_hours)}</td>
             <td class="number context">${fmt(account.billed_hours)}${overage > 0 ? `<span class="account-meta">${fmt(overage)}h over</span>` : ''}</td>
-            <td><span class="week-cell ${weekClass}"><strong>${escapeHtml(weekMain)}</strong><span>${escapeHtml(weekSub)}</span></span></td>`;
+            <td>${stale
+              ? '<span class="week-cell unknown"><strong>Not current</strong><span>refresh to check</span></span>'
+              : weekly.account_active_current
+                ? `<span class="week-cell"><strong>Time logged</strong><span>${weekly.aiom_active_current ? 'including yours' : 'none from you'}</span></span>`
+                : untouched
+                  ? '<span class="week-cell gap"><strong>Not touched</strong><span>hours still to burn</span></span>'
+                  : '<span class="week-cell"><span>—</span></span>'}</td>`;
         },
       });
     }
@@ -1946,7 +2819,7 @@
     function renderRiskBars() {
       const rows = state.data.risk_distribution.filter(row => row.accounts > 0);
       const max = Math.max(...rows.map(row => row.remaining_hours), 1);
-      $('#riskBars').innerHTML = rows.map(row => `<div class="risk-row"><span class="risk-badge ${row.risk}">${escapeHtml(riskLabel(row.risk))}</span><div class="bar-track" role="img" aria-label="${escapeHtml(riskLabel(row.risk))}: ${fmt(row.remaining_hours)} hours across ${row.accounts} accounts"><div class="bar-fill ${row.risk}" style="width:${Math.max(2, row.remaining_hours / max * 100)}%"></div></div><span class="bar-value">${fmt(row.remaining_hours)}h · ${row.accounts} acct</span></div>`).join('') || '<div class="empty">No accounts yet.</div>';
+      $('#riskBars').innerHTML = rows.map(row => `<div class="risk-row"><span class="risk-badge ${row.risk}">${escapeHtml(riskLabel(row.risk))}</span><div class="bar-track" role="img" aria-label="${escapeHtml(riskLabel(row.risk))}: ${fmt(row.remaining_hours)} hours across ${row.accounts} accounts"><div class="bar-fill ${row.risk}" style="width:${Math.max(2, row.remaining_hours / max * 100)}%"></div></div><span class="bar-value">${fmt(row.remaining_hours)}h · ${plural(row.accounts, 'client')}</span></div>`).join('') || '<div class="empty">No clients yet.</div>';
     }
 
     function renderWeekly(metrics, freshness) {
@@ -1955,7 +2828,14 @@
       const unreliable = freshness.covers_today === false;
       const grid = $('#weeklyStats');
       grid.className = `weekly-grid ${unreliable ? 'unreliable' : ''}`;
-      grid.innerHTML = `<div class="weekly-stat"><strong>${fmt(metrics.weekly_account_gaps)}</strong><span>accounts with no time logged</span></div><div class="weekly-stat"><strong>${fmt(metrics.weekly_aiom_gaps)}</strong><span>accounts with no time from you</span></div>`;
+      // The old counters used every account as the denominator, including ones
+      // with nothing left to burn and ones deliberately conceded, so they read
+      // 100% red every Monday and were ignored by Wednesday. These count only the
+      // accounts a plan would actually schedule.
+      const planned = Number(metrics.weekly_focus_accounts || 0);
+      const touched = Number(metrics.weekly_focus_touched || 0);
+      const selfTouched = Number(metrics.weekly_focus_self_touched || 0);
+      grid.innerHTML = `<div class="weekly-stat"><strong>${fmt(touched)} of ${fmt(planned)}</strong><span>clients in the plan touched this week</span></div><div class="weekly-stat"><strong>${fmt(selfTouched)} of ${fmt(planned)}</strong><span>touched by you</span></div>`;
       const note = $('#weeklyNote');
       note.hidden = !unreliable;
       // A stale pull always shows every account as inactive. Say so rather than
@@ -1968,6 +2848,7 @@
       state.selectedId = id;
       renderAccounts();
       renderDetail(id);
+      syncRoute();
     }
 
     function closeDetail() {
@@ -1976,11 +2857,12 @@
       const detail = $('#detail');
       if (detail.open) detail.close();
       renderAccounts();
+      syncRoute();
       if (state.lastFocus && document.contains(state.lastFocus)) state.lastFocus.focus();
       state.lastFocus = null;
     }
 
-    const DETAIL_TABS = ['entitlements', 'projects', 'time', 'evidence'];
+    const DETAIL_TABS = ['plan', 'entitlements', 'projects', 'time', 'evidence'];
 
     function selectDetailTab(tab, focus = false) {
       const selected = DETAIL_TABS.includes(tab) ? tab : DETAIL_TABS[0];
@@ -1995,6 +2877,68 @@
         const pane = document.querySelector(`#detailPane-${name}`);
         if (pane) pane.hidden = name !== selected;
       });
+      syncRoute();
+    }
+
+    /* ---------- Account plan pane ----------
+       Opening an account used to land on four audit tables. Deciding that an
+       account matters and then finding nothing decidable is the fastest way to
+       teach someone that the drill-in is not worth the click, so the first tab now
+       carries the pace, the deliverers, the phases, and the decisions. */
+    function renderAccountPlanPane(account) {
+      const projection = account.projection || {};
+      const delivery = account.delivery || {};
+      const catalog = account.catalog || {};
+      const verdictCopy = {
+        behind: 'Behind the rate needed',
+        unreachable: 'Not reachable at any realistic rate',
+        on_pace: 'On pace',
+        no_signal: 'No delivery signal',
+        nothing_to_burn: 'Nothing left to plan',
+      };
+      const figures = [
+        { label: 'Hours left', value: `${fmt(account.remaining_hours)}h` },
+        { label: 'Needed each week', value: projection.required_weekly_hours ? `${fmtRate(projection.required_weekly_hours)}h` : '—' },
+        { label: `Current pace · ${escapeHtml(String(projection.observed_window || '8w'))}`, value: `${fmtRate(projection.observed_weekly_hours || 0)}h` },
+        { label: 'First deadline', value: projection.first_deadline ? fmtDate(projection.first_deadline) : '—' },
+      ];
+      const headline = projection.headline
+        ? `<p class="catalog-note"><strong>${escapeHtml(verdictCopy[projection.verdict] || titleCase(projection.verdict || ''))}.</strong> ${escapeHtml(projection.headline)}</p>`
+        : '';
+      const phases = (catalog.plan?.sessions || []).filter(session => session.covers_gap).slice(0, 4).map(session => `<article class="week-session">
+        <span class="week-session-hours">${fmt(session.hours)}h</span>
+        <div class="week-session-body"><strong>${escapeHtml(session.phase)}</strong><span class="week-session-meta">${escapeHtml((session.activities || []).slice(0, 3).join(' · ') || 'No activities mapped')}</span></div>
+      </article>`).join('');
+      const people = (delivery.people || []).slice(0, 5).map(person => `<article class="ask-row">
+        <div><strong>${escapeHtml(person.name || person.email)}</strong><span class="ask-row-meta">${fmt(person.hours)}h · ${person.active ? 'active' : `last delivered ${person.days_since_last ?? '?'}d ago`}</span></div>
+        <div class="week-session-actions">${canAsk() ? `<button class="button tiny secondary" type="button" data-action="ask-open" data-account-id="${escapeHtml(account.id)}" data-recipient="${escapeHtml(person.email || '')}">Ask for hours</button>` : ''}</div>
+      </article>`).join('');
+      const decisions = [
+        canAsk() ? `<button class="button tiny" type="button" data-action="ask-open" data-account-id="${escapeHtml(account.id)}">Ask for hours</button>` : '',
+        `<button class="button tiny secondary" type="button" data-action="projection-drill" data-account-id="${escapeHtml(account.id)}">Open in the planner</button>`,
+        `<button class="button tiny secondary" type="button" data-action="hours-correct" data-account-id="${escapeHtml(account.id)}">${Number(account.hours_adjustment || 0) > 0 ? 'Edit corrected hours' : 'Correct outstanding hours'}</button>`,
+        account.conceded
+          ? `<button class="button tiny secondary" type="button" data-action="release-concession" data-account-id="${escapeHtml(account.id)}">Chase again</button>`
+          : Number(account.remaining_hours || 0) > 0
+            ? `<button class="button tiny secondary" type="button" data-action="concede-prompt" data-account-id="${escapeHtml(account.id)}">Stop chasing</button>`
+            : '',
+      ].filter(Boolean).join('');
+      const mix = catalog.mix && catalog.mix.overhead_share_pct !== undefined
+        ? `<p class="source-note">${fmt(catalog.mix.overhead_share_pct)}% of delivered time here went to meetings and ad hoc support, against ${fmt(catalog.mix.recommended_overhead_share_pct)}% budgeted.</p>`
+        : '';
+      return `
+        <div class="this-week-summary">${figures.map(item => `<div class="this-week-figure"><strong>${item.value}</strong><span>${item.label}</span></div>`).join('')}</div>
+        ${headline}
+        ${Number(account.hours_adjustment || 0) > 0 ? `<div class="projection-callout"><strong>Outstanding hours corrected by −${fmt(account.hours_adjustment)}h</strong><span>Source: ${fmt(account.source_remaining_hours)}h · Working balance: ${fmt(account.remaining_hours)}h · ${escapeHtml(account.hours_adjustment_detail?.reason || '')}</span><span>Sold and billed hours still come directly from Salesforce and Rocketlane.</span></div>` : ''}
+        ${account.conceded ? '<p class="source-note">Not being chased. These hours still count in every reported total.</p>' : ''}
+        ${delivery.no_self_delivery ? '<p class="source-note"><strong>No AIOM time has ever been logged here.</strong> Being behind pace and never having been worked are different problems.</p>' : ''}
+        <div class="week-session-actions" style="justify-content: flex-start; margin-top: var(--artifact-space-3);">${decisions}</div>
+        <h3 style="margin-top: var(--artifact-space-4);">What the remaining hours should buy</h3>
+        ${phases ? `<div class="this-week-list">${phases}</div>` : '<div class="empty">No under-served phase resolved for this package size.</div>'}
+        ${mix}
+        <h3 style="margin-top: var(--artifact-space-4);">Who has delivered here</h3>
+        ${people ? `<div class="ask-queue">${people}</div>` : '<div class="empty">Nobody has logged billable time on this account yet.</div>'}
+        <p class="source-note">Rates come from the burn-down; the phase list is the Adoption OS recommendation, not an entitlement.</p>`;
     }
 
     function renderDetail(id) {
@@ -2044,12 +2988,13 @@
       if (account.pre_entitlement_hours) kpis.push({ value: account.pre_entitlement_hours, label: 'Before entitlement', tone: 'warn' });
       const kpiTiles = kpis.map(kpi => `<div class="detail-kpi ${kpi.tone || ''}"><strong>${fmt(kpi.value)}h${kpi.delta ? `<span class="detail-kpi-delta">${kpi.delta}</span>` : ''}</strong><span>${escapeHtml(kpi.label)}</span></div>`).join('');
       const counts = {
+        plan: (account.catalog?.plan?.sessions || []).filter(session => session.covers_gap).length,
         entitlements: (account.packages || []).length,
         projects: (account.projects || []).length,
         time: entries.length,
         evidence: governance ? Object.keys(governance.dimensions || {}).length : 0,
       };
-      const tabLabels = { entitlements: 'Entitlements', projects: 'Projects', time: 'Billable time', evidence: 'Evidence' };
+      const tabLabels = { plan: 'Plan', entitlements: 'Entitlements', projects: 'Projects', time: 'Billable time', evidence: 'Evidence' };
       const activeTab = DETAIL_TABS.includes(state.detailTab) ? state.detailTab : DETAIL_TABS[0];
       const tabs = DETAIL_TABS.map(name => `<button class="workspace-tab" role="tab" type="button" aria-selected="${name === activeTab}" aria-controls="detailPane-${name}" data-action="detail-tab" data-detail-tab="${name}" ${name === activeTab ? '' : 'tabindex="-1"'}>${escapeHtml(tabLabels[name])} <span class="workspace-tab-count">${fmt(counts[name])}</span></button>`).join('');
       const pane = (name, caption, body, scroll = false) => `<section class="detail-pane ${scroll ? 'pane-scroll' : ''}" id="detailPane-${name}" role="tabpanel" ${name === activeTab ? '' : 'hidden'}><p class="pane-caption">${caption}</p>${body}</section>`;
@@ -2066,6 +3011,7 @@
           </div>
           <div class="detail-tabs" role="tablist" aria-label="Account detail sections">${tabs}</div>
           <div class="detail-body">
+            ${pane('plan', 'What this account needs, who could deliver it, and what the hours should buy.', renderAccountPlanPane(account), true)}
             ${pane('entitlements', 'Consumed in expiry order, so the soonest deadline is drawn down first.',
               packageRows ? `<div class="table-wrap"><table><thead><tr><th>Package</th><th>Starts</th><th>Expires</th><th class="number">Sold</th><th class="number">Used</th><th class="number">Left</th><th>Evidence</th><th>Status</th></tr></thead><tbody>${packageRows}</tbody></table></div>` : '<div class="empty">No sold-hours package was found for this account.</div>')}
             ${pane('projects', 'Rocketlane projects matched to this account, and how each link was established.',
@@ -2279,12 +3225,22 @@
       const governedCount = workstreams.filter(item => item.status === 'governed').length;
       const waivedCount = workstreams.filter(item => item.status === 'waived').length;
       const openCount = Number(queue.active_workstream_count || 0);
+      // A badge that reads the same number every day teaches the reader to ignore
+      // it. The pill now counts only what is actually claimed for this week: P0
+      // items and anything already past or at its due date.
+      const today = String(state.data.meta?.as_of || new Date().toISOString().slice(0, 10));
+      const weekEnd = new Date(`${today}T00:00:00Z`);
+      weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+      const weekEndIso = weekEnd.toISOString().slice(0, 10);
+      const active = workstreams.filter(item => !['governed', 'waived'].includes(item.status));
+      const dueNow = active.filter(item => item.priority === 'P0' || (item.due_on && String(item.due_on) <= weekEndIso));
       $('#remediationCount').textContent = !queue.available
         ? (queue.unavailable_reason === 'demo' ? 'Sample data' : 'Not running')
-        : openCount ? `${fmt(openCount)} to fix` : 'All clear';
+        : dueNow.length ? `${fmt(dueNow.length)} due this week`
+        : openCount ? `${fmt(openCount)} open · none due` : 'All clear';
       $('#plannerTabCount').textContent = fmt(openCount);
       $('#dataQualitySummary').textContent = queue.available
-        ? `${plural(openCount, 'open item')} · ${plural(Number(state.data.governance?.coverage_capped_account_count || 0), 'account')} not yet checked${governedCount ? ` · ${governedCount} verified` : ''}${waivedCount ? ` · ${waivedCount} exception${waivedCount === 1 ? '' : 's'}` : ''}`
+        ? `${plural(dueNow.length, 'item')} due within a week · ${plural(openCount, 'open item')} in total · ${plural(Number(state.data.governance?.coverage_capped_account_count || 0), 'client')} not yet checked${governedCount ? ` · ${governedCount} verified` : ''}${waivedCount ? ` · ${waivedCount} exception${waivedCount === 1 ? '' : 's'}` : ''}`
         : 'Checks that make the numbers above trustworthy';
       renderQualitySummary(queue);
       selectRemediationTab(state.remediationTab);
@@ -2423,8 +3379,10 @@
           `id="${id}"`,
           `name="${escapeHtml(field.name)}"`,
           `type="${escapeHtml(field.type || 'text')}"`,
-          field.value ? `value="${escapeHtml(field.value)}"` : '',
-          field.min ? `min="${escapeHtml(field.min)}"` : '',
+          field.value !== undefined && field.value !== null ? `value="${escapeHtml(field.value)}"` : '',
+          field.min !== undefined ? `min="${escapeHtml(field.min)}"` : '',
+          field.max !== undefined ? `max="${escapeHtml(field.max)}"` : '',
+          field.step !== undefined ? `step="${escapeHtml(field.step)}"` : '',
           field.required === false ? '' : 'required',
           field.placeholder ? `placeholder="${escapeHtml(field.placeholder)}"` : '',
         ].filter(Boolean).join(' ');
@@ -3062,14 +4020,14 @@
     // account table and workstream list are patched in place on every refresh, and
     // reparenting them mid-render would drop event bindings and scroll position.
     const LAYOUT_GROUPS = {
-      sections: ['attention', 'projection', 'accounts', 'overview', 'quality'],
+      sections: ['worklist', 'projection', 'overview', 'quality'],
       hero: ['remaining', 'overage', 'expired'],
       overview_panels: ['risk', 'weekly'],
     };
     const SLOT_LABELS = {
-      attention: 'Needs attention', projection: 'Burn-down planner', accounts: 'All accounts', overview: 'Overview panels',
+      worklist: 'This week', projection: 'Burn-down planner', overview: 'Overview panels',
       quality: 'Data quality', remaining: 'Hours remaining', overage: 'Over budget',
-      expired: 'Expired unused', risk: 'Where the remaining hours sit', weekly: 'This week',
+      expired: 'Expired unused', risk: 'Where the remaining hours sit', weekly: 'Week to date',
     };
 
     function currentLayout() {
@@ -3246,6 +4204,20 @@
 
     /* ---------- Event delegation ---------- */
     // One router keeps every handler alive across re-renders.
+    const SHORTCUT_HELP = 'Shortcuts: / search · j and k move through the worklist · Enter opens · p jump to this week · r reload · Esc close';
+
+    // j/k walk the worklist, because that list is the one a daily reader works
+    // top to bottom. Focus lands on the row's own name button, so Enter opens the
+    // account without a second reach for the mouse.
+    function moveAttentionFocus(step) {
+      const buttons = Array.from(document.querySelectorAll('#worklistRows .worklist-name'));
+      if (!buttons.length) return;
+      const current = buttons.indexOf(document.activeElement.closest?.('[data-action="select-account"]') || document.activeElement);
+      const next = current === -1 ? (step > 0 ? 0 : buttons.length - 1) : (current + step + buttons.length) % buttons.length;
+      buttons[next].focus();
+      buttons[next].closest('.worklist-row')?.scrollIntoView({ block: 'nearest' });
+    }
+
     const actionHandlers = {
       refresh: () => refreshData(),
       'select-account': button => selectAccount(button.dataset.accountId),
@@ -3265,7 +4237,15 @@
       'projection-drill': button => setProjectionMode('client', button.dataset.accountId),
       'plan-decide': button => decidePlanSuggestion(button),
       'concede': button => concedeAccount(button),
+      'concede-prompt': button => concedeFromPrompt(button),
       'release-concession': button => releaseConcession(button),
+      'hours-correct': button => correctHoursFromPrompt(button),
+      'copy-command': button => copyCommand(button),
+      'ask-open': button => openAskDialog(button),
+      'ask-cancel': () => closeAskDialog(),
+      'ask-copy': () => copyAsk(),
+      'ask-queue': () => queueAsk(),
+      'ask-cancel-queued': button => cancelQueuedAsk(button),
     };
 
     document.addEventListener('click', event => {
@@ -3280,6 +4260,34 @@
     });
 
     document.addEventListener('keydown', event => {
+      // Single-key shortcuts for a tool opened several times a day. Never while
+      // typing, and never with a modifier, so browser and OS bindings still win.
+      const typing = event.target.closest?.('input, textarea, select, [contenteditable="true"]');
+      if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (event.key === '/') {
+          event.preventDefault();
+          $('#search').focus();
+          $('#search').select();
+          return;
+        }
+        if (event.key === '?') {
+          event.preventDefault();
+          announce(SHORTCUT_HELP);
+          $('#commandFeedback').textContent = SHORTCUT_HELP;
+          return;
+        }
+        if (event.key === 'r' && !$('#detail').open) { event.preventDefault(); refreshData(); return; }
+        if (event.key === 'p' && !$('#detail').open) {
+          event.preventDefault();
+          $('#worklistSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if ((event.key === 'j' || event.key === 'k') && !$('#detail').open) {
+          event.preventDefault();
+          moveAttentionFocus(event.key === 'j' ? 1 : -1);
+          return;
+        }
+      }
       // Arrow keys on a focused drag handle are the accessible equivalent of a drag,
       // and the reliable fallback if pointer dragging misbehaves.
       const handle = event.target.closest?.('[data-drag-handle]');
@@ -3322,13 +4330,14 @@
 
     $('#search').addEventListener('input', event => {
       state.filters.search = event.target.value;
+      savePreferences();
       clearTimeout(state.searchTimer);
       // Filtering must never rebuild the detail sheet the user is reading.
       state.searchTimer = setTimeout(renderAccounts, 140);
     });
-    $('#riskFilter').addEventListener('change', event => { state.filters.risk = event.target.value; renderAccounts(); });
-    $('#sort').addEventListener('change', event => { state.filters.sort = event.target.value; renderAccounts(); });
-    $('#weeklyOnly').addEventListener('change', event => { state.filters.weeklyOnly = event.target.checked; renderAccounts(); });
+    $('#riskFilter').addEventListener('change', event => { state.filters.risk = event.target.value; savePreferences(); renderAccounts(); });
+    $('#sort').addEventListener('change', event => { state.filters.sort = event.target.value; savePreferences(); renderAccounts(); });
+    $('#weeklyOnly').addEventListener('change', event => { state.filters.weeklyOnly = event.target.checked; savePreferences(); renderAccounts(); });
     $('#projectionAccount').addEventListener('change', () => projectionInputsChanged());
     $('#projectionWindow').addEventListener('change', () => projectionInputsChanged());
     $('#projectionWeeklyHours').addEventListener('input', () => projectionInputsChanged({ debounce: true }));
@@ -3339,10 +4348,22 @@
     // Escape and backdrop clicks must clear selection state, not just hide the modal.
     $('#detail').addEventListener('cancel', event => { event.preventDefault(); closeDetail(); });
     $('#detail').addEventListener('click', event => { if (event.target === $('#detail')) closeDetail(); });
+    $('#askDialog').addEventListener('cancel', event => { event.preventDefault(); closeAskDialog(); });
     $('#closeExecution').addEventListener('click', () => { $('#executionDialog').close(); state.execution = null; });
     $('#executionDialog').addEventListener('cancel', () => { state.execution = null; });
+    window.addEventListener('hashchange', applyRoute);
 
-    loadData().catch(error => setError(error.message));
+    loadPreferences();
+    applyPreferencesToInputs();
+    loadData().then(() => {
+      // A saved planner scope or a shared link is applied once the accounts it
+      // refers to are actually loaded, so a stale link degrades to the portfolio
+      // view instead of an empty panel.
+      if (state.projection.mode === 'client' && state.projection.accountId) {
+        setProjectionMode('client', state.projection.accountId);
+      }
+      applyRoute();
+    }).catch(error => setError(error.message));
   </script>
 </body>
 </html>

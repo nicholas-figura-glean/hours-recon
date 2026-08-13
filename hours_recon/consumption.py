@@ -49,12 +49,18 @@ def package_sold_hours(package: Mapping[str, Any]) -> Decimal:
 def package_consumed_hours(package: Mapping[str, Any]) -> Decimal:
     """Hours drawn from this package.
 
-    ``_allocate_account`` records the authoritative figure as ``consumed_hours``
-    from the FIFO walk. ``sold - remaining`` is only a fallback for a package
-    dict that has not been through allocation; the two agree after allocation,
-    and preferring the recorded value avoids re-deriving allocation arithmetic
-    that has already been validated.
+    ``_allocate_account`` records source allocation as ``consumed_hours`` and,
+    when an operator corrects overstated outstanding hours, the working figure as
+    ``effective_consumed_hours``. Threshold notifications must follow the working
+    balance or a corrected package would still alert as if the missing historical
+    delivery had never happened. Source billed/consumed fields remain untouched
+    and visible for audit.
+
+    ``sold - remaining`` is only a fallback for a package dict that has not been
+    through allocation.
     """
+    if package.get("effective_consumed_hours") is not None:
+        return _decimal(package.get("effective_consumed_hours"))
     if package.get("consumed_hours") is not None:
         return _decimal(package.get("consumed_hours"))
     sold = package_sold_hours(package)

@@ -548,7 +548,7 @@ def _verdict(
         }
     verdict = "unreachable" if required > IMPLAUSIBLE_WEEKLY_HOURS else "behind"
     tail = (
-        f"Landing it all needs {required:g}h/week, which is more than one account can absorb."
+        f"Landing it all needs {required:g}h/week, which is more than one client can absorb."
         if verdict == "unreachable"
         else f"Landing it all needs {required:g}h/week."
     )
@@ -872,7 +872,7 @@ def project_portfolio(
 
 
 def plural_accounts(count: int) -> str:
-    return f"{count} account" if count == 1 else f"{count} accounts"
+    return f"{count} client" if count == 1 else f"{count} clients"
 
 
 def _portfolio_verdict(

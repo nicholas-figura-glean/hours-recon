@@ -1550,6 +1550,94 @@ class RecordLabelTests(unittest.TestCase):
         self.assertEqual("Alex", _entry_label({"user_name": "Alex"}))
 
 
+class HoursAdjustmentStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = RemediationStore(Path(self.directory.name) / "queue.sqlite3")
+        self.scope = {"scope_id": "scope", "portfolio_id": "portfolio"}
+
+    def test_adjustment_survives_reload_and_clear_retains_history(self):
+        result = self.store.set_hours_adjustment(
+            **self.scope,
+            account_id="A1",
+            account_name="Acme",
+            corrected_hours=12.5,
+            observed_remaining_hours=20,
+            reason="Historical delivery was never logged.",
+            actor="nick@example.com",
+        )
+        self.assertEqual(7.5, result["adjustment_hours"])
+        # Reopen the database to prove the state is durable, not process memory.
+        reopened = RemediationStore(Path(self.directory.name) / "queue.sqlite3")
+        active = reopened.active_hours_adjustments(**self.scope)
+        self.assertEqual(12.5, active["A1"]["corrected_hours"])
+        self.assertEqual(20.0, active["A1"]["observed_remaining_hours"])
+        self.assertEqual("nick@example.com", active["A1"]["created_by"])
+        reopened.clear_hours_adjustment(**self.scope, account_id="A1", actor="nick@example.com")
+        self.assertEqual({}, reopened.active_hours_adjustments(**self.scope))
+        connection = sqlite3.connect(str(reopened.path))
+        try:
+            row = connection.execute(
+                "SELECT cleared_at, cleared_by FROM hours_adjustments WHERE account_id='A1'"
+            ).fetchone()
+        finally:
+            connection.close()
+        self.assertTrue(row[0])
+        self.assertEqual("nick@example.com", row[1])
+
+    def test_edit_creates_a_new_audit_row_and_only_one_active_adjustment(self):
+        common = {
+            **self.scope,
+            "account_id": "A1", "account_name": "Acme",
+            "observed_remaining_hours": 20, "actor": "nick",
+        }
+        self.store.set_hours_adjustment(
+            **common, corrected_hours=15, reason="First review",
+        )
+        self.store.set_hours_adjustment(
+            **common, corrected_hours=10, reason="Found another missing workshop",
+        )
+        active = self.store.active_hours_adjustments(**self.scope)
+        self.assertEqual(10.0, active["A1"]["corrected_hours"])
+        connection = sqlite3.connect(str(self.store.path))
+        try:
+            rows = connection.execute(
+                "SELECT corrected_hours, cleared_at FROM hours_adjustments ORDER BY created_at"
+            ).fetchall()
+        finally:
+            connection.close()
+        self.assertEqual(2, len(rows))
+        self.assertIsNotNone(rows[0][1])
+        self.assertIsNone(rows[1][1])
+
+    def test_v8_database_adds_hours_adjustments_table(self):
+        path = Path(self.directory.name) / "v8.sqlite3"
+        RemediationStore(path)
+        with sqlite3.connect(str(path)) as connection:
+            connection.execute("DROP TABLE hours_adjustments")
+            connection.execute("PRAGMA user_version=8")
+            connection.commit()
+        migrated = RemediationStore(path)
+        self.assertEqual(SCHEMA_VERSION, migrated.health(scope_id="scope")["schema_version"])
+        with sqlite3.connect(str(path)) as connection:
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn("hours_adjustments", tables)
+
+    def test_adjustment_requires_reason_and_can_only_reduce_overstatement(self):
+        common = {
+            **self.scope,
+            "account_id": "A1", "account_name": "Acme",
+            "observed_remaining_hours": 20,
+        }
+        with self.assertRaisesRegex(QueueValidationError, "needs a reason"):
+            self.store.set_hours_adjustment(**common, corrected_hours=10, reason="")
+        with self.assertRaisesRegex(QueueValidationError, "must be lower"):
+            self.store.set_hours_adjustment(**common, corrected_hours=20, reason="No change")
+        with self.assertRaisesRegex(QueueValidationError, "cannot be negative"):
+            self.store.set_hours_adjustment(**common, corrected_hours=-1, reason="Bad value")
+
+
 class LayoutPreferenceTests(unittest.TestCase):
     """A cosmetic preference must never be able to hide part of the dashboard."""
 
@@ -1563,21 +1651,21 @@ class LayoutPreferenceTests(unittest.TestCase):
         result = self.store.layout_preference(**self.scope)
         self.assertFalse(result["customized"])
         self.assertEqual(
-            ["attention", "projection", "accounts", "overview", "quality"],
+            ["worklist", "projection", "overview", "quality"],
             result["layout"]["sections"],
         )
         self.assertEqual(["remaining", "overage", "expired"], result["layout"]["hero"])
 
     def test_a_saved_order_round_trips_and_reset_restores_the_default(self):
         self.store.save_layout_preference(
-            layout={"sections": ["quality", "projection", "accounts", "overview", "attention"]},
+            layout={"sections": ["quality", "projection", "overview"]},
             actor="nick",
             **self.scope,
         )
         stored = self.store.layout_preference(**self.scope)
         self.assertTrue(stored["customized"])
         self.assertEqual(
-            ["quality", "projection", "accounts", "overview", "attention"],
+            ["quality", "projection", "overview", "worklist"],
             stored["layout"]["sections"],
         )
         self.store.reset_layout_preference(**self.scope)
@@ -1586,7 +1674,7 @@ class LayoutPreferenceTests(unittest.TestCase):
     def test_a_partial_order_is_completed_rather_than_hiding_the_omitted_sections(self):
         normalized = RemediationStore.normalize_layout({"sections": ["quality"]})
         self.assertEqual(
-            ["quality", "attention", "projection", "accounts", "overview"],
+            ["quality", "worklist", "projection", "overview"],
             normalized["sections"],
         )
         # Every group is always present and complete, even when the client sent none.
@@ -1599,7 +1687,7 @@ class LayoutPreferenceTests(unittest.TestCase):
             "hero": "not-a-list",
         })
         self.assertEqual(
-            ["quality", "attention", "projection", "accounts", "overview"],
+            ["quality", "worklist", "projection", "overview"],
             normalized["sections"],
         )
         self.assertNotIn("evil", normalized)
@@ -1614,7 +1702,7 @@ class LayoutPreferenceTests(unittest.TestCase):
         result = self.store.layout_preference(**self.scope)
         self.assertFalse(result["customized"])
         self.assertEqual(
-            ["attention", "projection", "accounts", "overview", "quality"],
+            ["worklist", "projection", "overview", "quality"],
             result["layout"]["sections"],
         )
 
@@ -1623,7 +1711,7 @@ class LayoutPreferenceTests(unittest.TestCase):
         other = self.store.layout_preference(scope_id="other", portfolio_id="portfolio")
         self.assertFalse(other["customized"])
         self.assertEqual(
-            ["attention", "projection", "accounts", "overview", "quality"],
+            ["worklist", "projection", "overview", "quality"],
             other["layout"]["sections"],
         )
 

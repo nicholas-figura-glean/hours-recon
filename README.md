@@ -20,6 +20,11 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Leads with one figure: hours at risk in the next 90 days, plus a short ranked list of the accounts actively losing hours.
 - Projects each client's remaining hours to package expiration, compares trailing delivery pace with the flat weekly pace needed to land every hour, and models custom weekly-capacity and finish-by-date scenarios without changing reconciled totals.
 - Plans the whole portfolio against one shared weekly capacity, so the required pace reflects capacity freed as each deadline passes rather than assuming one calendar per client, and names which clients get served and which starve at a given rate.
+- Opens on the current week's dated plan rather than a 90-day total, because the daily question is what to do, not how bad the quarter looks.
+- Differentiates every attention row by what it actually needs — required rate, observed pace, whether the AIOM has ever worked it, and the next Adoption OS phase — instead of repeating one generic instruction.
+- Turns the brokering half of the job into a reviewable action: a deterministic ask for hours, queued locally and sent by Glean Pi through the user's own Slack identity.
+- Says what the reload button actually does. In MCP mode it reprocesses the snapshot on disk and never claims to have called a source system.
+- Distinguishes hours that slipped from deadlines that moved inside the 90-day window, so the calendar advancing does not read as a regression.
 - Reports how current the data is as a single explicit signal, so a stale pull reads as "refresh me", not as dozens of evidence failures.
 - Shows week-over-week movement on every headline figure once a second distinct refresh exists.
 - Converts Tier 3/4 evidence into private, deterministic remediation workstreams, grouping shared root causes across accounts while retaining an independently validated account/dimension instance.
@@ -369,6 +374,29 @@ Items are processed sequentially. A claim changes the status to `sending` before
 
 The reviewed message body remains in SQLite only while delivery is pending, sending, or needs review so Pi can send/reconcile it; sent and cancelled rows clear the body. The database and parent directory are mode `0600`/`0700`. Event history stores only the message digest, outbox ID, recipient, status, and final permalink. The helper CLI is `scripts/hours_recon_slack_outbox.py`; normal users should invoke the skill through natural language rather than operating the CLI directly.
 
+### Asking someone for hours
+
+The burn-down states a weekly requirement as if one calendar had to satisfy it, while attribution shows most delivered hours come from other people. On this portfolio the requester delivered about a fifth of the hours, so 8.27 h/week is roughly two hours of AIOM time plus brokering the rest. Reporting that split without offering any way to act on it left the larger half of the job outside the tool.
+
+`hours_recon/brokering.py` composes the ask from reconciled facts only: the hours, the deadline they expire against, the required weekly rate, the Adoption OS phase those hours serve, and the recipient's own logged history on that account. No model output enters the local process on this path.
+
+1. Choose **Ask for these hours** on a week in **This week**, **Ask <name>** on an attention row, or **Ask for hours** in an account's Plan tab.
+2. Review and edit the recipient, hours, week, and message. **Queue for Glean Pi** stores one `pending` row and sends nothing.
+3. Tell Glean Pi: **“send pending Hours Recon asks.”**
+4. The `hours-recon-ask-send` skill resolves the recipient exactly, atomically claims the item, sends it once through the user's connected Slack identity, and records the returned permalink.
+
+The queue is a separate table from the remediation Slack outbox, because that one is bound by foreign key to a data-quality workstream and a request for capacity is not a defect. The lifecycle is deliberately identical: claim before send, `sent` only against a real `*.slack.com` permalink, an uncertain result becomes `needs_review` and blocks a silent duplicate, and the reviewed body is cleared once the row is sent or cancelled. One live ask per person per client per week; re-queueing an edited ask supersedes the pending one rather than adding a second. The requester is never offered as the person to ask.
+
+An accepted ask changes no reported hours. Only a later refresh, once the time exists in Rocketlane, moves a number. The helper CLI is `scripts/hours_recon_ask_outbox.py`; normal users should invoke the skill through natural language.
+
+### Remembered state
+
+Layout was already persisted server-side, but the planning assumptions were not, so the operator retyped the same weekly capacity every morning. Planner scope, observed window, weekly capacity, finish-by date, agenda capacity, per-client cap, week count, and the account filters now persist in `localStorage` under `hours-recon.preferences.v1`. A saved finish-by date in the past is discarded rather than restored.
+
+The open account, its tab, and the planner's selected client are held in the URL fragment (`#account=001...&tab=plan`), so a view can be bookmarked, shared with the AE who owns it, and recovered after a reload. A fragment naming an account outside the current report degrades to the portfolio view.
+
+Keyboard: `/` focuses search, `j`/`k` walk the attention list with focus landing on each row's own button, `p` jumps to this week, `r` reloads, `?` prints the list, and `Esc` closes. None of them fire while typing or with a modifier held.
+
 ### Local database reset
 
 Planner v2 intentionally performs a clean reset of a schema-v1 remediation database on first startup. V1 case/gap workflow state is not migrated because it cannot accurately represent shared workstreams or selected T1/T2 paths. Report data and source snapshots are unaffected. New v2 workflow history then persists in the configured database.
@@ -386,6 +414,10 @@ Local data and workflow endpoints:
 - `POST /api/remediation/workstreams/{workstream_id}/slack/queue`
 - `GET /api/remediation/slack/outbox?status=pending`
 - `POST /api/remediation/slack/outbox/{outbox_id}/{claim|sent|uncertain|retry}`
+- `GET /api/brokering/draft?account_id=...`
+- `POST /api/brokering/queue`
+- `GET /api/brokering/outbox?status=pending`
+- `POST /api/brokering/outbox/{outbox_id}/{claim|sent|uncertain|retry|cancel}`
 - `POST /api/refresh`
 
 Supported workstream actions include `acknowledge`, `start`, `resume`, `ready_for_validation`, `select_path`, `prepare_execution`, `record_mcp_request_copy`, `prepare_slack`, `record_slack_copy`, `snooze`, and `waive`.
@@ -567,6 +599,8 @@ hours_recon/planning.py      Deterministic planning briefs and suggestion valida
 hours_recon/catalog.py       Adoption OS activity catalog: what the remaining hours can buy
 hours_recon/delivery.py      Delivery attribution: who logged the hours, and the personal share
 hours_recon/agenda.py        Dated weekly plan joining hours, activity, and deliverer
+hours_recon/attention.py     Differentiated attention rows: pace, deliverer mix, phase, and the decision
+hours_recon/brokering.py     Deterministic asks for delivery capacity
 hours_recon/remediation_policy.py  Versioned path catalog and recommendation policy
 hours_recon/remediation.py   Workstream grouping, identities, impact, and Slack formatting
 hours_recon/remediation_execution.py  MCP packets, source links, capability boundaries, and owner handoffs
@@ -578,6 +612,8 @@ scripts/hours_recon_slack_outbox.py  Loopback Slack helper used by the Pi skill
 .glean/skills/hours-recon-source-execute/  Authenticated Salesforce/Rocketlane write playbook
 .glean/skills/hours-recon-plan-hours/  Context-grounded hour planning playbook
 .glean/skills/hours-recon-slack-send/  Authenticated Slack MCP send playbook
+.glean/skills/hours-recon-ask-send/  Authenticated brokering-ask send playbook
+scripts/hours_recon_ask_outbox.py  Loopback brokering-ask helper used by the Pi skill
 static/index.html            Interactive dashboard
 config/                      Package and account mappings
 config/mcp_bindings.json     Pinned MCP servers, tools, and field names (cache, not truth)

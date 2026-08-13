@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from hours_recon.dates import business_today
 from hours_recon.freshness import describe_freshness
 from hours_recon.http_client import ApiError, request_json
 from hours_recon.mcp_snapshot import McpSnapshotError, publish_mcp_snapshot
+from hours_recon.remediation_store import RemediationStore
 from hours_recon.reconcile import reconcile
 from hours_recon.rocketlane import RocketlaneClient
 from hours_recon.sample_data import build_demo_sources
@@ -192,11 +194,15 @@ class DashboardMarkupTests(unittest.TestCase):
         # A single hero figure, a short act-on-these list, and movement.
         self.assertIn('id="heroValue"', html)
         self.assertIn("At risk in the next 90 days", html)
-        self.assertIn('id="attentionSection"', html)
-        self.assertIn("Needs attention", html)
-        self.assertIn("function renderAttention()", html)
+        self.assertIn('id="worklistSection"', html)
+        self.assertIn("function renderWorklist()", html)
         self.assertIn("function deltaChip(entry, betterWhen)", html)
-        self.assertIn("since last refresh", html)
+        # The baseline is named, because refreshes are irregular and "last
+        # refresh" could mean yesterday or last month.
+        self.assertIn("since ${fmtShortDate(since)}", html)
+        # A rise caused by the 90-day window advancing is not a regression.
+        self.assertIn("function atRiskDrift()", html)
+        self.assertIn("not new slippage", html)
         # Staleness is one banner with an action, not a governance backlog.
         self.assertIn('id="freshnessBanner"', html)
         self.assertIn("function renderFreshnessBanner(freshness)", html)
@@ -237,18 +243,151 @@ class DashboardMarkupTests(unittest.TestCase):
         self.assertIn('<dialog class="detail-dialog" id="detail"', html)
         self.assertIn("function closeDetail()", html)
         self.assertIn("function selectDetailTab(tab, focus = false)", html)
-        self.assertIn("const DETAIL_TABS = ['entitlements', 'projects', 'time', 'evidence'];", html)
+        # 'plan' leads: landing on four audit tables after deciding an account
+        # matters gave the reader nothing to decide.
+        self.assertIn("const DETAIL_TABS = ['plan', 'entitlements', 'projects', 'time', 'evidence'];", html)
+        self.assertIn("function renderAccountPlanPane(account)", html)
         self.assertIn("detail.showModal()", html)
         self.assertNotIn('id="detail" aria-live="polite"', html)
         # The old translate-X sheet and its hand-rolled scrim must be gone.
         self.assertNotIn('class="sheet"', html)
         self.assertNotIn("sheetScrim", html)
 
+    def test_the_daily_loop_leads_with_this_week_and_offers_a_decision_on_every_row(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        # "What do I do this week" is the question a daily reader arrives with, so
+        # the dated plan sits above the 90-day totals rather than five panels down.
+        self.assertIn('id="worklistSection"', html)
+        self.assertIn('data-slot="worklist"', html)
+        self.assertIn("function renderWorklist()", html)
+        # One worklist, not three renderings of the same clients. "This week",
+        # "Needs attention", and "All clients" were separate sections showing the
+        # same accounts with different emphasis, and reconciling them was left to
+        # the reader; the reference views now sit behind a fold.
+        self.assertEqual(
+            ["worklist", "projection", "overview", "quality"],
+            RemediationStore.normalize_layout(None)["sections"],
+        )
+        for gone in ('id="thisWeekSection"', 'id="attentionSection"', 'data-slot="thisweek"',
+                     'data-slot="attention"', 'data-slot="accounts"',
+                     "function renderThisWeek()", "function renderAttention()"):
+            self.assertNotIn(gone, html)
+        # Every row carries the pace that clears its cliff. "43h expires in 79
+        # days" is a fact the reader has to do arithmetic on; a weekly rate is an
+        # instruction, and it is the reason the row is actionable at a glance.
+        self.assertIn("function worklistRows()", html)
+        self.assertIn("book ${fmtRate(row.pace)}h/wk", html)
+        self.assertIn("required_weekly_hours", html)
+        self.assertIn('<div class="worklist-pace">', html)
+        # A client earns a worklist place by losing hours, not by existing; the
+        # rest stay one click away rather than padding the first screen.
+        self.assertIn('id="worklistFold"', html)
+        self.assertIn('id="worklistOnTrack"', html)
+        self.assertIn("urgent: !account.conceded && remaining > 0", html)
+        # The five planner sub-panels are reference for the plan, so they collapse
+        # into one fold instead of five page-level headings.
+        self.assertIn('id="planningFold"', html)
+        self.assertIn("function renderPlanningFold()", html)
+        # Attention rows carry the signals that make them different, and the
+        # decisions that resolve them.
+        self.assertIn("class=\"signal-chips\"", html)
+        self.assertIn("'concede-prompt': button => concedeFromPrompt(button)", html)
+        self.assertIn("'ask-open': button => openAskDialog(button)", html)
+        # The agenda is fetched only when its own inputs change.
+        self.assertIn("function ensureAgenda(", html)
+        self.assertIn("function agendaKey()", html)
+
+    def test_outstanding_hours_corrections_are_persisted_audited_and_visible(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        app_source = (ROOT / "app.py").read_text(encoding="utf-8")
+        service_source = (ROOT / "hours_recon" / "service.py").read_text(encoding="utf-8")
+        reconcile_source = (ROOT / "hours_recon" / "reconcile.py").read_text(encoding="utf-8")
+        # One discoverable action edits or clears the correction; it does not add
+        # a second permanent clear button to every worklist row.
+        self.assertIn("data-action=\"hours-correct\"", html)
+        self.assertIn("function correctHoursFromPrompt(button)", html)
+        self.assertIn("Enter ${fmt(source)} to remove the correction", html)
+        self.assertIn("corrected −${fmt(adjusted)}h", html)
+        self.assertIn("Source: ${fmt(account.source_remaining_hours)}h", html)
+        self.assertIn("${fmt(metrics.hours_adjustment)}h corrected from source outstanding", html)
+        self.assertIn("'hours-correct': button => correctHoursFromPrompt(button)", html)
+        # Writes stay local, token-protected, and return a recomputed report.
+        self.assertIn("/api/hours-adjustments/", html)
+        self.assertIn("/api/hours-adjustments/([^/]+)/(set|clear)", app_source)
+        self.assertIn("X-Hours-Recon-Action-Token", app_source)
+        self.assertIn("def set_hours_adjustment(", service_source)
+        self.assertIn("def _reload_after_hours_adjustment(", service_source)
+        # Source sold/billed facts are preserved; only active package balances are
+        # corrected, and both source and corrected values remain in the report.
+        self.assertIn('account["source_remaining_hours"]', reconcile_source)
+        self.assertIn('account["hours_adjustment"]', reconcile_source)
+        self.assertIn('account["billed_hours"] = _round(billed)', reconcile_source)
+        self.assertIn('hours_adjustment_exceeds_source_remaining', reconcile_source)
+
+    def test_the_reload_button_does_not_claim_a_source_refresh_it_cannot_perform(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        # In MCP mode the local process holds no credentials, so the button says
+        # what it does and the source pull is handed to Glean Pi explicitly.
+        self.assertIn("function sourceControlCopy(meta)", html)
+        self.assertIn("label: 'Reload snapshot'", html)
+        self.assertIn("This does not call Salesforce or Rocketlane.", html)
+        self.assertNotIn("announce('Data refreshed.')", html)
+        self.assertIn('id="sourceRefreshButton"', html)
+        # Every Pi-owned action is visible on a healthy day, not only in a banner.
+        self.assertIn('id="commandStrip"', html)
+        self.assertIn("function piCommands()", html)
+        self.assertIn("'copy-command': button => copyCommand(button)", html)
+
+    def test_asking_for_hours_is_reviewed_locally_and_never_sent_by_the_dashboard(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="askDialog"', html)
+        self.assertIn("/api/brokering/draft", html)
+        self.assertIn("/api/brokering/queue", html)
+        self.assertIn("function renderAskQueue()", html)
+        # Queueing must never be described as sending.
+        self.assertIn("Nothing has been sent yet", html)
+        self.assertIn("Queue for Glean Pi", html)
+        self.assertIn("send pending Hours Recon asks", html)
+
+    def test_planning_inputs_and_the_open_account_survive_a_reload(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        # Retyping the same weekly capacity every morning is the cost of not
+        # remembering it.
+        self.assertIn("const PREF_KEY = 'hours-recon.preferences.v1'", html)
+        self.assertIn("function savePreferences()", html)
+        self.assertIn("function applyPreferencesToInputs()", html)
+        # A view worth returning to is a view worth linking to.
+        self.assertIn("function syncRoute()", html)
+        self.assertIn("function applyRoute()", html)
+        self.assertIn("window.addEventListener('hashchange', applyRoute)", html)
+        # Shortcuts for a tool opened several times a day, never while typing.
+        self.assertIn("const SHORTCUT_HELP", html)
+        self.assertIn("function moveAttentionFocus(step)", html)
+        self.assertIn("input, textarea, select, [contenteditable=\"true\"]", html)
+
+    def test_week_to_date_counts_only_the_clients_a_plan_would_schedule(self):
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        # The old counters used every account as the denominator, so they read
+        # 100% red every Monday and included clients nobody should work.
+        self.assertIn("metrics.weekly_focus_accounts", html)
+        self.assertIn("clients in the plan touched this week", html)
+        self.assertNotIn("accounts with no time logged", html)
+        # A badge that never changes is decoration.
+        self.assertIn("due this week", html)
+
     def test_layout_is_reorderable_by_drag_or_keyboard_and_saves_server_side(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         # Every reorderable region is addressable by slot.
-        for slot in ("attention", "accounts", "overview", "quality", "risk", "weekly"):
+        for slot in ("worklist", "projection", "overview", "quality", "risk", "weekly"):
             self.assertIn(f'data-slot="{slot}"', html)
+        # The dashboard and the store keep two copies of the same slot vocabulary,
+        # and a drifted copy silently drops a section from every saved order. They
+        # must agree exactly.
+        client_sections = re.search(r"sections: \[([^\]]+)\]", html).group(1)
+        self.assertEqual(
+            RemediationStore.normalize_layout(None)["sections"],
+            [chunk.strip().strip("'") for chunk in client_sections.split(",")],
+        )
         self.assertIn('data-layout-group="sections"', html)
         self.assertIn('data-layout-group="overview_panels"', html)
         # Sections move by CSS order, never by reparenting nodes the renderer patches.

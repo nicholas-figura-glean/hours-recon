@@ -87,6 +87,7 @@ def reconcile(
     mode: str = "live",
     governance_mode: str = "observe_only",
     time_entry_exclusions: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    hours_adjustments: Optional[Mapping[str, Mapping[str, Any]]] = None,
     source_coverage: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     report_date = as_of or date.today()
@@ -167,7 +168,8 @@ def reconcile(
     requester_emails, requester_ids = _requester_identity(salesforce, rocketlane)
 
     for account in account_results.values():
-        _allocate_account(account, report_date)
+        adjustment = (hours_adjustments or {}).get(str(account.get("id")))
+        _allocate_account(account, report_date, hours_adjustment=adjustment)
         if account.get("pre_entitlement_hours", 0) > 0:
             exceptions.append({
                 "type": "pre_entitlement_activity",
@@ -187,6 +189,16 @@ def reconcile(
                 "account_id": account["id"],
                 "account_name": account["name"],
                 "message": f"{account['unapplied_correction_hours']} correction hours exceeded prior allocated usage and need review.",
+            })
+        if account.get("unapplied_hours_adjustment", 0) > 0:
+            exceptions.append({
+                "type": "hours_adjustment_exceeds_source_remaining",
+                "account_id": account["id"],
+                "account_name": account["name"],
+                "message": (
+                    f"{account['unapplied_hours_adjustment']}h of the saved outstanding-hours "
+                    "correction now exceeds the source balance. Review or clear the correction."
+                ),
             })
         account_entries = account["entries"]
         for entry in account_entries:
@@ -284,7 +296,12 @@ def attach_attention(report: MutableMapping[str, Any]) -> MutableMapping[str, An
     return report
 
 
-def _allocate_account(account: MutableMapping[str, Any], as_of: date) -> None:
+def _allocate_account(
+    account: MutableMapping[str, Any],
+    as_of: date,
+    *,
+    hours_adjustment: Optional[Mapping[str, Any]] = None,
+) -> None:
     packages = sorted(
         account["packages"],
         key=lambda item: (item["expiration_date"], item["close_date"], item["id"]),
@@ -363,9 +380,34 @@ def _allocate_account(account: MutableMapping[str, Any], as_of: date) -> None:
                 credit -= adjustment
             allocations.append({"entry_id": str(entry.get("id", "")), "package_id": None, "hours": _round(amount), "reason": "Negative correction reversed latest consumption"})
 
+    # Outstanding-hours corrections are not time entries: billed and consumed
+    # remain source facts. Apply the saved delta only to active balances, nearest
+    # expiration first, which is the same capacity a missing historical entry
+    # would have consumed. Keep the unadjusted balance beside every corrected one
+    # so the override is visible and reversible rather than a silent rewrite.
+    source_balances = dict(balances)
+    adjusted_by_package: Dict[str, Decimal] = {item["id"]: Decimal("0") for item in packages}
+    requested_adjustment = max(_d((hours_adjustment or {}).get("adjustment_hours")), Decimal("0"))
+    adjustment_left = requested_adjustment
+    for package in packages:
+        if adjustment_left <= 0:
+            break
+        package_id = package["id"]
+        expiration = parse_date(package["expiration_date"])
+        close_date = parse_date(package["close_date"])
+        if expiration < as_of or close_date > as_of:
+            continue
+        applied = min(adjustment_left, balances[package_id])
+        if applied <= 0:
+            continue
+        balances[package_id] -= applied
+        adjusted_by_package[package_id] += applied
+        adjustment_left -= applied
+
     sold = Decimal("0")
     used = Decimal("0")
     available = Decimal("0")
+    source_available = Decimal("0")
     expired_unused = Decimal("0")
     at_risk = Decimal("0")
     future_entitlement = Decimal("0")
@@ -373,9 +415,13 @@ def _allocate_account(account: MutableMapping[str, Any], as_of: date) -> None:
     for package in packages:
         package_id = package["id"]
         package_remaining = balances[package_id]
+        source_remaining = source_balances[package_id]
         expiration = parse_date(package["expiration_date"])
         risk, days = package_risk(package_remaining, expiration, as_of)
         package["consumed_hours"] = _round(consumed[package_id])
+        package["effective_consumed_hours"] = _round(consumed[package_id] + adjusted_by_package[package_id])
+        package["source_remaining_hours"] = _round(source_remaining)
+        package["hours_adjustment"] = _round(adjusted_by_package[package_id])
         package["remaining_hours"] = _round(package_remaining)
         package["risk"] = risk
         package["days_to_expiration"] = days
@@ -387,6 +433,7 @@ def _allocate_account(account: MutableMapping[str, Any], as_of: date) -> None:
         elif close_date > as_of:
             future_entitlement += package_remaining
         else:
+            source_available += source_remaining
             available += package_remaining
             if days <= 90:
                 at_risk += package_remaining
@@ -405,9 +452,16 @@ def _allocate_account(account: MutableMapping[str, Any], as_of: date) -> None:
     account["packages"] = packages
     account["allocations"] = allocations
     account["sold_hours"] = _round(sold)
+    applied_adjustment = requested_adjustment - adjustment_left
     account["billed_hours"] = _round(billed)
     account["consumed_hours"] = _round(used)
+    account["effective_consumed_hours"] = _round(used + applied_adjustment)
+    account["source_remaining_hours"] = _round(source_available)
     account["remaining_hours"] = _round(available)
+    account["hours_adjustment"] = _round(applied_adjustment)
+    account["requested_hours_adjustment"] = _round(requested_adjustment)
+    account["unapplied_hours_adjustment"] = _round(adjustment_left)
+    account["hours_adjustment_detail"] = dict(hours_adjustment or {}) if requested_adjustment > 0 else None
     account["expired_unused_hours"] = _round(expired_unused)
     account["future_entitlement_hours"] = _round(future_entitlement)
     account["at_risk_hours"] = _round(at_risk)
@@ -433,7 +487,10 @@ def _portfolio_metrics(accounts: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
         "account_count": len(rows),
         "sold_hours": sum_field("sold_hours"),
         "billed_hours": sum_field("billed_hours"),
+        "source_remaining_hours": sum_field("source_remaining_hours"),
         "remaining_hours": sum_field("remaining_hours"),
+        "hours_adjustment": sum_field("hours_adjustment"),
+        "unapplied_hours_adjustment": sum_field("unapplied_hours_adjustment"),
         "at_risk_hours": sum_field("at_risk_hours"),
         "expired_unused_hours": sum_field("expired_unused_hours"),
         "future_entitlement_hours": sum_field("future_entitlement_hours"),

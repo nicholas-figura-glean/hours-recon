@@ -114,6 +114,15 @@ class ConsumptionTests(unittest.TestCase):
         report = _report([package])
         self.assertEqual(25.0, package_rows(report)[0]["consumption_pct"])
 
+    def test_effective_consumption_follows_a_corrected_outstanding_balance(self):
+        package = _package(sold=20.0, consumed=5.0)
+        package["effective_consumed_hours"] = 12.0
+        package["remaining_hours"] = 8.0
+        report = _report([package])
+        row = package_rows(report)[0]
+        self.assertEqual(12.0, row["consumed_hours"])
+        self.assertEqual(60.0, row["consumption_pct"])
+
     def test_attach_consumption_is_idempotent(self):
         report = _report([_package(sold=20.0, consumed=11.5)])
         first = package_rows(report)

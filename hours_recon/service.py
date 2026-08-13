@@ -30,6 +30,8 @@ from .notifications import (
     render_subject,
     source_note_from_meta,
 )
+from .brokering import compose_ask, default_recipient
+from .attention import enrich_attention
 from .reconcile import attach_attention, reconcile
 from .planning import build_brief, validate_suggestion
 from .agenda import DEFAULT_WEEKS as AGENDA_DEFAULT_WEEKS, build_agenda
@@ -176,6 +178,10 @@ class ReconciliationService:
         conceded = {row["account_id"] for row in result["concessions"]}
         for account in result.get("accounts") or []:
             account["conceded"] = str(account.get("id")) in conceded
+        # Presentation only, and last on purpose: it reads the projection,
+        # catalog, delivery, and concession state attached above to make each
+        # attention row say something the others do not.
+        enrich_attention(result)
         result["notifications"] = self.notification_summary(result)
         result["layout"] = self.layout_preference()
         # Suggestions are read-only here; each is flagged stale when the report
@@ -183,6 +189,15 @@ class ReconciliationService:
         result["plan_suggestions"] = self.plan_suggestions(
             (result.get("projection") or {}).get("as_of")
         )
+        # Asking someone for hours is the other half of this job, so the queue of
+        # asks travels with the report the way the Slack outbox does.
+        result["brokering"] = {
+            "available": bool(self.remediation_store),
+            "requires_pi_command": True,
+            "command": "send pending Hours Recon asks",
+            "sender": "Your connected Slack identity via Glean Pi",
+            "queued": self.brokering_outbox(result),
+        }
         return result
 
     def _downgrade_stale_cached_governance(self, result: Dict[str, Any]) -> None:
@@ -455,6 +470,22 @@ class ReconciliationService:
             # that an accepted entry is flagged again, which is the safe direction.
             return {}
 
+    def _hours_adjustments(self) -> Dict[str, Dict[str, Any]]:
+        """Operator corrections to overstated outstanding hours.
+
+        Demo data is never shaped by real operator state. A failed read degrades
+        in the safe direction: the source-calculated balance remains visible.
+        """
+        if not self.remediation_store or self.settings.get("mode") == "demo":
+            return {}
+        try:
+            return self.remediation_store.active_hours_adjustments(
+                scope_id=self._active_scope_id(),
+                portfolio_id=self._active_portfolio_id(),
+            )
+        except Exception:
+            return {}
+
     def _exclusion_digest(self) -> str:
         """Fingerprint the exclusion state for the planner's retrieval identity.
 
@@ -481,6 +512,7 @@ class ReconciliationService:
             governance_mode=self.settings.get("governance_mode", "observe_only"),
             expected_requester_email=self.settings.get("mcp_requester_email", ""),
             time_entry_exclusions=self._time_entry_exclusions(),
+            hours_adjustments=self._hours_adjustments(),
         )
 
     def _observe_source(self, result: Dict[str, Any]) -> None:
@@ -895,6 +927,234 @@ class ReconciliationService:
         )
         return {"concessions": self.concessions()}
 
+    def _reload_after_hours_adjustment(self) -> Dict[str, Any]:
+        """Recompute the report from the private snapshot without a source pull.
+
+        This is intentionally MCP-only. The local process has no raw live-source
+        payload to replay safely, and an adjustment must never trigger an implicit
+        external read. Existing source-trend chips are preserved: a manual
+        correction is labeled on the account and should not masquerade as source
+        movement.
+        """
+        if self.settings.get("mode") != "mcp":
+            raise QueueValidationError("Outstanding-hours corrections currently require MCP mode.")
+        previous = self._data or {}
+        result = self._load_mcp_report()
+        result.setdefault("meta", {})["refreshed_at"] = (
+            previous.get("meta", {}).get("refreshed_at")
+            or datetime.now(timezone.utc).isoformat()
+        )
+        result["meta"]["hours_adjusted_at"] = datetime.now(timezone.utc).isoformat()
+        if previous.get("trend") is not None:
+            result["trend"] = copy.deepcopy(previous["trend"])
+        previous_accounts = {str(row.get("id")): row for row in previous.get("accounts") or []}
+        for account in result.get("accounts") or []:
+            prior = previous_accounts.get(str(account.get("id")))
+            if prior and prior.get("trend") is not None:
+                account["trend"] = copy.deepcopy(prior["trend"])
+        write_cache(self.settings["cache_path"], result)
+        self._data = result
+        return self.data
+
+    def set_hours_adjustment(
+        self,
+        *,
+        account_id: str,
+        corrected_hours: float,
+        reason: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Correct an overstated outstanding total and recompute locally."""
+        if not self.remediation_store:
+            raise QueueValidationError("Hours corrections require the local remediation database.")
+        report = self.data
+        account = next(
+            (item for item in report.get("accounts") or [] if str(item.get("id")) == str(account_id)),
+            None,
+        )
+        if not account:
+            raise QueueValidationError(f"No account '{account_id}' in this report.")
+        observed = float(
+            account.get("source_remaining_hours")
+            if account.get("source_remaining_hours") is not None
+            else float(account.get("remaining_hours") or 0) + float(account.get("hours_adjustment") or 0)
+        )
+        try:
+            corrected = float(corrected_hours)
+        except (TypeError, ValueError) as exc:
+            raise QueueValidationError("Correct outstanding hours must be a number.") from exc
+        # The same dialog edits and clears: entering the displayed source total
+        # removes an active correction instead of requiring another permanent row
+        # action. A source-equal value with no active correction is simply a no-op.
+        if abs(corrected - observed) <= 0.005:
+            if float(account.get("hours_adjustment") or 0) <= 0:
+                raise QueueValidationError("That is already the source-calculated outstanding total.")
+            self.remediation_store.clear_hours_adjustment(
+                scope_id=self._active_scope_id(report),
+                portfolio_id=self._active_portfolio_id(report),
+                account_id=str(account.get("id")),
+                actor=actor,
+            )
+        else:
+            self.remediation_store.set_hours_adjustment(
+                scope_id=self._active_scope_id(report),
+                portfolio_id=self._active_portfolio_id(report),
+                account_id=str(account.get("id")),
+                account_name=str(account.get("name") or ""),
+                corrected_hours=corrected,
+                observed_remaining_hours=observed,
+                reason=reason,
+                actor=actor,
+            )
+        return self._reload_after_hours_adjustment()
+
+    def clear_hours_adjustment(
+        self, *, account_id: str, actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Clear a correction and restore the source-calculated balance."""
+        if not self.remediation_store:
+            raise QueueValidationError("Hours corrections require the local remediation database.")
+        self.remediation_store.clear_hours_adjustment(
+            scope_id=self._active_scope_id(),
+            portfolio_id=self._active_portfolio_id(),
+            account_id=str(account_id),
+            actor=actor,
+        )
+        return self._reload_after_hours_adjustment()
+
+    def brokering_draft(
+        self,
+        *,
+        account_id: str,
+        hours: Optional[float] = None,
+        week_start: Optional[str] = None,
+        phase: Optional[str] = None,
+        recipient: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Compose a reviewable ask for delivery capacity on one account.
+
+        Deterministic and read-only. Defaults the hours to the rate the account
+        actually needs and the recipient to the most recent contributor who is not
+        the requester, so the common case is one click and a read.
+        """
+        report = self.data
+        account = next(
+            (item for item in report.get("accounts") or [] if str(item.get("id")) == str(account_id)),
+            None,
+        )
+        if not account:
+            raise QueueValidationError(f"No account '{account_id}' in this report.")
+        self_email = str(((report.get("delivery") or {}).get("self_email")) or "")
+        person = default_recipient(account, self_email)
+        if recipient:
+            wanted = str(recipient).strip().lower()
+            person = next(
+                (
+                    item for item in ((account.get("delivery") or {}).get("people") or [])
+                    if str(item.get("email") or "").lower() == wanted
+                    or str(item.get("name") or "").lower() == wanted
+                ),
+                person,
+            )
+        asked = hours
+        if asked in (None, ""):
+            asked = (account.get("projection") or {}).get("required_weekly_hours") or account.get("remaining_hours")
+        requester = (report.get("meta") or {}).get("requester") or {}
+        draft = compose_ask(
+            account,
+            hours=float(asked or 0),
+            person=person,
+            week_start=week_start,
+            phase=phase,
+            asker_name=str(requester.get("name") or ""),
+        )
+        draft["queued"] = self.brokering_outbox(report)
+        return draft
+
+    def brokering_outbox(self, result: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Queued asks for the accounts in the active report, newest first."""
+        if not self.remediation_store:
+            return []
+        source = result if result is not None else self._data
+        try:
+            return self.remediation_store.brokering_outbox(
+                scope_id=self._active_scope_id(source),
+                portfolio_id=self._active_portfolio_id(source),
+                account_ids=self._owned_account_ids(source),
+            )
+        except Exception:
+            # A brokering queue is an aid. Losing it must never break the report.
+            return []
+
+    def queue_brokering_ask(
+        self,
+        *,
+        account_id: str,
+        recipient: str,
+        message: str,
+        hours: float,
+        week_start: Optional[str] = None,
+        phase: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Store one reviewed ask. This never sends anything."""
+        if not self.remediation_store:
+            raise QueueValidationError("Brokering asks require the local remediation database.")
+        report = self.data
+        account = next(
+            (item for item in report.get("accounts") or [] if str(item.get("id")) == str(account_id)),
+            None,
+        )
+        if not account:
+            raise QueueValidationError(f"No account '{account_id}' in this report.")
+        result = self.remediation_store.queue_brokering_ask(
+            scope_id=self._active_scope_id(report),
+            portfolio_id=self._active_portfolio_id(report),
+            account_id=str(account.get("id")),
+            account_name=str(account.get("name") or ""),
+            recipient_query=recipient,
+            message=message,
+            hours=hours,
+            week_start=week_start,
+            phase=phase,
+        )
+        result["queued"] = self.brokering_outbox(report)
+        return result
+
+    def brokering_transition(self, *, outbox_id: str, action: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
+        """Apply one lifecycle transition to a queued ask.
+
+        Claim-before-send, permalink-only completion, and explicit reconciliation
+        of an uncertain result are the same rules the remediation Slack outbox
+        uses; a capacity request is no less of an external message.
+        """
+        if not self.remediation_store:
+            raise QueueValidationError("Brokering asks require the local remediation database.")
+        store = self.remediation_store
+        scope_id = self._active_scope_id()
+        portfolio_id = self._active_portfolio_id()
+        version = int(payload.get("expected_version") or 0)
+        common = {"scope_id": scope_id, "portfolio_id": portfolio_id, "expected_version": version}
+        if action == "claim":
+            item = store.claim_brokering_ask(outbox_id, **common)
+        elif action == "sent":
+            item = store.complete_brokering_ask(
+                outbox_id,
+                recipient_id=str(payload.get("recipient_id") or ""),
+                permalink=str(payload.get("permalink") or ""),
+                **common,
+            )
+        elif action == "uncertain":
+            item = store.mark_brokering_uncertain(outbox_id, error=str(payload.get("error") or ""), **common)
+        elif action == "retry":
+            item = store.retry_brokering_ask(
+                outbox_id, confirmed_not_delivered=payload.get("confirmed_not_delivered") is True, **common,
+            )
+        elif action == "cancel":
+            item = store.cancel_brokering_ask(outbox_id, **common)
+        else:
+            raise QueueValidationError(f"Unknown brokering action '{action}'.")
+        return {"outbox": item, "queued": self.brokering_outbox()}
+
     def agenda_view(
         self,
         *,
@@ -1306,6 +1566,7 @@ class ReconciliationService:
                     mode="live",
                     governance_mode=self.settings.get("governance_mode", "observe_only"),
                     time_entry_exclusions=self._time_entry_exclusions(),
+                    hours_adjustments=self._hours_adjustments(),
                     source_coverage={
                         "complete": False,
                         "accounts": True,

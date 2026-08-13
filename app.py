@@ -104,6 +104,32 @@ class HoursReconHandler(BaseHTTPRequestHandler):
             except (QueueValidationError, ValueError) as exc:
                 self._json(400, {"error": str(exc)})
             return
+        if path == "/api/brokering/draft":
+            # Read-only composition over the report already in memory: no writes,
+            # no source calls, and nothing is queued by looking at a draft.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.brokering_draft(
+                    account_id=str((query.get("account_id") or [""])[0]),
+                    hours=_optional_hours((query.get("hours") or [None])[0]),
+                    week_start=(query.get("week_start") or [None])[0],
+                    phase=(query.get("phase") or [None])[0],
+                    recipient=(query.get("recipient") or [None])[0],
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
+        if path == "/api/brokering/outbox":
+            query = parse_qs(urlparse(self.path).query)
+            status = str((query.get("status") or [""])[0]) or None
+            try:
+                items = self.service.brokering_outbox()
+                if status:
+                    items = [item for item in items if str(item.get("status")) == status]
+                self._json(200, {"items": items, "count": len(items)})
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
         if path == "/api/agenda":
             # Dated weekly plan. max_per_account caps what one client absorbs in
             # a week; uncapped reproduces the projection panel exactly.
@@ -257,6 +283,32 @@ class HoursReconHandler(BaseHTTPRequestHandler):
                 })
             return
         source_queue_match = re.fullmatch(r"/api/remediation/workstreams/(hrw2_[a-f0-9]{64})/source/queue", path)
+        hours_adjustment_match = re.fullmatch(
+            r"/api/hours-adjustments/([^/]+)/(set|clear)", path,
+        )
+        if hours_adjustment_match:
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            account_id, action = hours_adjustment_match.groups()
+            try:
+                if action == "set":
+                    body = self._read_json_body()
+                    result = self.service.set_hours_adjustment(
+                        account_id=account_id,
+                        corrected_hours=(body or {}).get("corrected_hours"),
+                        reason=str((body or {}).get("reason") or ""),
+                        actor=self.service.settings.get("requester_email") or "dashboard",
+                    )
+                else:
+                    result = self.service.clear_hours_adjustment(
+                        account_id=account_id,
+                        actor=self.service.settings.get("requester_email") or "dashboard",
+                    )
+                self._json(200, result)
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
         if path.startswith("/api/concessions/") and path.endswith(("/concede", "/release")):
             if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
                 self._json(403, {"error": "Invalid remediation action token."})
@@ -283,6 +335,38 @@ class HoursReconHandler(BaseHTTPRequestHandler):
                 self._json(200, result)
             except (QueueValidationError, ValueError) as exc:
                 self._json(400, {"error": str(exc)})
+            return
+        brokering_match = re.fullmatch(
+            r"/api/brokering/outbox/(hrb1_[a-f0-9]{64})/(claim|sent|uncertain|retry|cancel)", path,
+        )
+        if path == "/api/brokering/queue" or brokering_match:
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            try:
+                body = self._read_json_body() or {}
+                if brokering_match:
+                    result = self.service.brokering_transition(
+                        outbox_id=brokering_match.group(1),
+                        action=brokering_match.group(2),
+                        payload=body,
+                    )
+                else:
+                    result = self.service.queue_brokering_ask(
+                        account_id=str(body.get("account_id") or ""),
+                        recipient=str(body.get("recipient") or ""),
+                        message=str(body.get("message") or ""),
+                        hours=_optional_hours(body.get("hours")) or 0,
+                        week_start=body.get("week_start"),
+                        phase=body.get("phase"),
+                    )
+                self._json(200, result)
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            except QueueConflict as exc:
+                self._json(409, {"error": str(exc)})
+            except QueueError as exc:
+                self._json(503, {"error": str(exc)})
             return
         if path == "/api/planning/suggestions":
             # Model-authored input crossing into the local process. It is

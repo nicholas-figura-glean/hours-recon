@@ -71,6 +71,7 @@ def load_mcp_snapshot(
     governance_mode: str = "observe_only",
     expected_requester_email: str = "",
     time_entry_exclusions: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    hours_adjustments: Optional[Mapping[str, Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
     if not path.exists():
         raise McpSnapshotError(
@@ -140,6 +141,7 @@ def load_mcp_snapshot(
         governance_mode=governance_mode,
         source_coverage=effective_coverage,
         time_entry_exclusions=time_entry_exclusions,
+        hours_adjustments=hours_adjustments,
     )
     report["meta"].update({
         "source": "Salesforce MCP + Rocketlane MCP",

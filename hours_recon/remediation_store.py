@@ -15,13 +15,18 @@ from urllib.parse import urlsplit
 from .evidence import TIER_RANK
 from .remediation import METRIC_FIELDS, PRIORITY_RANK, build_workstreams, format_slack_followup
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 ACTIVE_WORKSTREAM_STATUSES = {"open", "acknowledged", "in_progress", "pending_validation", "snoozed"}
 
 # Rocketlane-independent notification vocabulary. Crossing rows are the durable
 # ledger; the outbox is only a delivery attempt over them.
 CROSSING_DELIVERY_STATES = {"pending", "queued", "sent", "cancelled"}
 EMAIL_OUTBOX_STATUSES = {"pending", "sending", "sent", "needs_review", "cancelled"}
+
+# Brokering asks share the Slack outbox lifecycle: queued locally, claimed before
+# the external call, and only ever 'sent' against a real permalink.
+BROKERING_STATUSES = {"pending", "sending", "sent", "needs_review", "cancelled"}
+BROKERING_ACTIVE = {"pending", "sending", "needs_review"}
 
 
 class QueueError(RuntimeError):
@@ -75,7 +80,7 @@ class RemediationStore:
         connection = self._connect()
         try:
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version not in {0, 1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION}:
+            if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION}:
                 raise QueueError(f"Unsupported remediation database schema version {version}.")
             if version == 1:
                 # The workstream planner intentionally starts clean: v1 cases had no
@@ -261,10 +266,10 @@ class RemediationStore:
                 "slack_message_sha256", "execution_plan_json", "execution_path_id",
                 "execution_prepared_at", "mcp_request_copied_at",
             ):
-                if version in {2, 4, 5, 6, 7, SCHEMA_VERSION} and column not in workstream_columns:
+                if version in {2, 4, 5, 6, 7, 8, SCHEMA_VERSION} and column not in workstream_columns:
                     connection.execute(f"ALTER TABLE workstreams ADD COLUMN {column} TEXT")
             instance_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(instances)").fetchall()}
-            if version in {2, 4, 5, 6, 7, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
+            if version in {2, 4, 5, 6, 7, 8, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
                 connection.execute("ALTER TABLE instances ADD COLUMN last_governed_tier TEXT")
             connection.executescript(
                 """
@@ -507,7 +512,79 @@ class RemediationStore:
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_concessions_active
                     ON concessions(scope_id, portfolio_id, account_id)
                     WHERE released_at IS NULL;
-                PRAGMA user_version = 8;
+                -- Outstanding-hours corrections. Unlike a concession, this DOES
+                -- reduce reported remaining and at-risk hours, because it asserts
+                -- a different fact: the hours were already delivered and the
+                -- source record is wrong, usually because time was never logged.
+                -- A concession says "I will not chase these hours" and must never
+                -- shrink a reported loss; a correction says "these hours do not
+                -- exist" and must, or the dashboard reports work as outstanding
+                -- forever. The guardrails that keep the distinction honest:
+                -- sold_hours and billed_hours are never touched and stay source
+                -- truth, a reason is mandatory, the observed source value is
+                -- captured at entry time, and cleared rows are retained.
+                CREATE TABLE IF NOT EXISTS hours_adjustments (
+                    id TEXT PRIMARY KEY,
+                    scope_id TEXT NOT NULL,
+                    portfolio_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    account_name TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    -- Stored as a delta, never as a target. A pinned target would
+                    -- silently swallow genuine later delivery and newly sold
+                    -- packages; a delta keeps tracking the source as it moves.
+                    adjustment_hours REAL NOT NULL,
+                    corrected_hours REAL NOT NULL,
+                    observed_remaining_hours REAL NOT NULL,
+                    created_at TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    cleared_at TEXT,
+                    cleared_by TEXT,
+                    version INTEGER NOT NULL DEFAULT 1
+                );
+                -- One active correction per account per scope. A cleared one keeps
+                -- its row so the decision history survives.
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_hours_adjustments_active
+                    ON hours_adjustments(scope_id, portfolio_id, account_id)
+                    WHERE cleared_at IS NULL;
+                -- Brokering asks: "can you take Nh on this client in week W?".
+                -- Separate from slack_outbox because that table is bound to a
+                -- remediation workstream by foreign key, and a request for
+                -- delivery capacity is not a data-quality defect. The lifecycle is
+                -- deliberately identical: queued locally, claimed before the
+                -- external call, and marked sent only against a real permalink.
+                CREATE TABLE IF NOT EXISTS brokering_outbox (
+                    id TEXT PRIMARY KEY,
+                    scope_id TEXT NOT NULL,
+                    portfolio_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    account_name TEXT NOT NULL,
+                    week_start TEXT,
+                    hours REAL NOT NULL,
+                    phase TEXT,
+                    recipient_query TEXT NOT NULL,
+                    recipient_id TEXT,
+                    message_text TEXT NOT NULL,
+                    message_sha256 TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    queued_at TEXT NOT NULL,
+                    claimed_at TEXT,
+                    sent_at TEXT,
+                    permalink TEXT,
+                    error TEXT,
+                    version INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE INDEX IF NOT EXISTS idx_brokering_outbox_scope_status
+                    ON brokering_outbox(scope_id, portfolio_id, status, queued_at);
+                -- One live ask per person per client per week. Asking the same
+                -- person twice for the same week is the failure mode here.
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_brokering_outbox_active
+                    ON brokering_outbox(
+                        scope_id, portfolio_id, account_id, week_start,
+                        recipient_query COLLATE NOCASE
+                    )
+                    WHERE status IN ('pending', 'sending', 'needs_review');
+                PRAGMA user_version = 9;
                 """
             )
             connection.commit()
@@ -1214,7 +1291,7 @@ class RemediationStore:
     #: Only these keys are stored, and only these values. A layout preference is
     #: cosmetic, so it must never become a channel for arbitrary persisted content.
     LAYOUT_SLOTS = {
-        "sections": {"attention", "projection", "accounts", "overview", "quality"},
+        "sections": {"worklist", "projection", "overview", "quality"},
         "hero": {"remaining", "overage", "expired"},
         "overview_panels": {"risk", "weekly"},
     }
@@ -1247,7 +1324,11 @@ class RemediationStore:
     @classmethod
     def _canonical_layout(cls) -> Dict[str, List[str]]:
         return {
-            "sections": ["attention", "projection", "accounts", "overview", "quality"],
+            # "What do I do this week" leads, because that is the question a daily
+            # reader opens this with. One worklist carries it: the old thisweek /
+            # attention / accounts trio rendered the same clients three times and
+            # left the reader to reconcile them. The 90-day totals stay one screen away.
+            "sections": ["worklist", "projection", "overview", "quality"],
             "hero": ["remaining", "overage", "expired"],
             "overview_panels": ["risk", "weekly"],
         }
@@ -1519,6 +1600,407 @@ class RemediationStore:
         finally:
             connection.close()
         return {"conceded": False, "account_id": str(account_id)}
+
+    # ------------------------------------------------------------------
+    # Outstanding-hours corrections
+
+    def active_hours_adjustments(
+        self, *, scope_id: str, portfolio_id: str,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Active source corrections keyed by account ID.
+
+        ``adjustment_hours`` is always positive: it is the amount already
+        delivered but absent from the source logs, so it reduces outstanding
+        package balances. Source sold and billed totals remain unchanged.
+        """
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT * FROM hours_adjustments
+                WHERE scope_id=? AND portfolio_id=? AND cleared_at IS NULL
+                ORDER BY created_at DESC
+                """,
+                (str(scope_id), str(portfolio_id)),
+            ).fetchall()
+        finally:
+            connection.close()
+        return {
+            str(row["account_id"]): {
+                "id": row["id"],
+                "account_id": row["account_id"],
+                "account_name": row["account_name"],
+                "reason": row["reason"],
+                "adjustment_hours": float(row["adjustment_hours"]),
+                "corrected_hours": float(row["corrected_hours"]),
+                "observed_remaining_hours": float(row["observed_remaining_hours"]),
+                "created_at": row["created_at"],
+                "created_by": row["created_by"],
+            }
+            for row in rows
+        }
+
+    def set_hours_adjustment(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        account_id: str,
+        account_name: str,
+        corrected_hours: float,
+        observed_remaining_hours: float,
+        reason: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Correct an overstated outstanding-hours total.
+
+        The operator enters a natural target (``corrected_hours``), while the
+        store persists its delta from the current unadjusted source balance. A
+        delta keeps subsequent real time entries and newly sold packages visible;
+        pinning the target would silently swallow both.
+        """
+        account = str(account_id or "").strip()
+        if not account:
+            raise QueueValidationError("An hours correction needs an account.")
+        text = str(reason or "").strip()
+        if not text:
+            raise QueueValidationError("An hours correction needs a reason.")
+        if len(text) > 500:
+            raise QueueValidationError("Hours correction reason is too long (max 500 characters).")
+        try:
+            corrected = float(corrected_hours)
+            observed = float(observed_remaining_hours)
+        except (TypeError, ValueError) as exc:
+            raise QueueValidationError("Correct outstanding hours must be a number.") from exc
+        if corrected < 0:
+            raise QueueValidationError("Correct outstanding hours cannot be negative.")
+        if observed < 0:
+            raise QueueValidationError("Source outstanding hours cannot be negative.")
+        if corrected >= observed:
+            raise QueueValidationError(
+                "The corrected total must be lower than the source outstanding hours. "
+                "This control only removes overstated hours."
+            )
+        adjustment = observed - corrected
+        now = _utc_now()
+        identifier = f"hours-{sha256(f'{scope_id}|{portfolio_id}|{account}|{now}'.encode('utf-8')).hexdigest()[:12]}"
+        connection = self._connect()
+        try:
+            with connection:
+                # Editing creates a new audit row instead of mutating history.
+                connection.execute(
+                    """
+                    UPDATE hours_adjustments
+                    SET cleared_at=?, cleared_by=?, version=version+1
+                    WHERE scope_id=? AND portfolio_id=? AND account_id=? AND cleared_at IS NULL
+                    """,
+                    (now, str(actor or "hours_recon"), str(scope_id), str(portfolio_id), account),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO hours_adjustments (
+                        id, scope_id, portfolio_id, account_id, account_name, reason,
+                        adjustment_hours, corrected_hours, observed_remaining_hours,
+                        created_at, created_by
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        identifier, str(scope_id), str(portfolio_id), account,
+                        str(account_name or ""), text, adjustment, corrected, observed,
+                        now, str(actor or "hours_recon"),
+                    ),
+                )
+        finally:
+            connection.close()
+        return {
+            "adjusted": True,
+            "account_id": account,
+            "adjustment_hours": adjustment,
+            "corrected_hours": corrected,
+            "reason": text,
+        }
+
+    def clear_hours_adjustment(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        account_id: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Restore the source-calculated outstanding total."""
+        now = _utc_now()
+        connection = self._connect()
+        try:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    UPDATE hours_adjustments
+                    SET cleared_at=?, cleared_by=?, version=version+1
+                    WHERE scope_id=? AND portfolio_id=? AND account_id=? AND cleared_at IS NULL
+                    """,
+                    (
+                        now, str(actor or "hours_recon"), str(scope_id),
+                        str(portfolio_id), str(account_id),
+                    ),
+                )
+                if not cursor.rowcount:
+                    raise QueueValidationError(f"Account '{account_id}' has no active hours correction.")
+        finally:
+            connection.close()
+        return {"adjusted": False, "account_id": str(account_id)}
+
+    # ------------------------------------------------------------------
+    # Brokering asks
+    #
+    # The burn-down states a weekly requirement as if one calendar had to satisfy
+    # it, while attribution shows most hours are delivered by other people. The
+    # dashboard therefore has to be able to *ask*, not only to report. These rows
+    # are reviewed locally and sent by Glean Pi through the user's own Slack
+    # identity, exactly like the remediation handoffs.
+    # ------------------------------------------------------------------
+
+    def brokering_outbox(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        status: Optional[str] = None,
+        account_ids: Optional[Iterable[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        query = "SELECT * FROM brokering_outbox WHERE scope_id=? AND portfolio_id=?"
+        values: List[Any] = [str(scope_id), str(portfolio_id)]
+        if status:
+            if status not in BROKERING_STATUSES:
+                raise QueueValidationError(f"Unknown brokering status '{status}'.")
+            query += " AND status=?"
+            values.append(status)
+        # The active report's account IDs remain the read boundary, so a stale row
+        # for an account no longer in the portfolio is never served.
+        if account_ids is not None:
+            owned = sorted({str(value) for value in account_ids})
+            if not owned:
+                query += " AND 1=0"
+            else:
+                query += " AND account_id IN (" + ",".join("?" for _ in owned) + ")"
+                values.extend(owned)
+        query += " ORDER BY queued_at DESC, id DESC"
+        connection = self._connect()
+        try:
+            rows = connection.execute(query, values).fetchall()
+        finally:
+            connection.close()
+        return [dict(row) for row in rows]
+
+    def queue_brokering_ask(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        account_id: str,
+        account_name: str,
+        recipient_query: str,
+        message: str,
+        hours: float,
+        week_start: Optional[str] = None,
+        phase: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Store one reviewed capacity request. Never sends it."""
+        recipient = str(recipient_query or "").strip()
+        reviewed = str(message or "").strip()
+        if not str(account_id or "").strip():
+            raise QueueValidationError("A brokering ask needs an account.")
+        if not recipient or len(recipient) > 200:
+            raise QueueValidationError("Enter a Slack user, email, @handle, channel, or Slack ID.")
+        if not reviewed or len(reviewed) > 4000:
+            raise QueueValidationError("Review a message between 1 and 4,000 characters before queueing.")
+        try:
+            asked_hours = round(float(hours or 0), 2)
+        except (TypeError, ValueError):
+            raise QueueValidationError("Brokering hours must be a number.")
+        if asked_hours <= 0 or asked_hours > 168:
+            raise QueueValidationError("Brokering hours must be between 0 and 168.")
+        week = str(week_start or "").strip()[:10] or None
+        if week:
+            try:
+                date.fromisoformat(week)
+            except ValueError:
+                raise QueueValidationError("Brokering week must be an ISO date.")
+        digest = sha256(reviewed.encode("utf-8")).hexdigest()
+        outbox_id = "hrb1_" + sha256(
+            f"{scope_id}\n{portfolio_id}\n{account_id}\n{week or ''}\n{recipient.casefold()}\n{digest}".encode("utf-8")
+        ).hexdigest()
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            same = connection.execute("SELECT * FROM brokering_outbox WHERE id=?", (outbox_id,)).fetchone()
+            if same and str(same["status"]) in BROKERING_ACTIVE | {"sent"}:
+                connection.commit()
+                return {"outbox": dict(same), "delivery": "already_" + str(same["status"])}
+            active = connection.execute(
+                """SELECT * FROM brokering_outbox
+                   WHERE scope_id=? AND portfolio_id=? AND account_id=?
+                     AND COALESCE(week_start,'')=COALESCE(?,'')
+                     AND recipient_query=? COLLATE NOCASE
+                     AND status IN ('pending','sending','needs_review')
+                   ORDER BY queued_at DESC LIMIT 1""",
+                (str(scope_id), str(portfolio_id), str(account_id), week, recipient),
+            ).fetchone()
+            if active and str(active["status"]) in {"sending", "needs_review"}:
+                raise QueueConflict(
+                    "An earlier ask to this person for this week is still unresolved. "
+                    "Reconcile it before queueing another."
+                )
+            if active:
+                # Superseding a pending ask is the expected edit path: the same
+                # request with a better sentence, not a second request.
+                connection.execute(
+                    "UPDATE brokering_outbox SET status='cancelled', message_text='', version=version+1 WHERE id=?",
+                    (active["id"],),
+                )
+            queued_at = _utc_now()
+            if same:
+                connection.execute(
+                    """UPDATE brokering_outbox SET account_name=?, week_start=?, hours=?, phase=?,
+                       recipient_query=?, recipient_id=NULL, message_text=?, message_sha256=?,
+                       status='pending', queued_at=?, claimed_at=NULL, sent_at=NULL, permalink=NULL,
+                       error=NULL, version=version+1 WHERE id=?""",
+                    (
+                        str(account_name or account_id), week, asked_hours, str(phase or "") or None,
+                        recipient, reviewed, digest, queued_at, outbox_id,
+                    ),
+                )
+            else:
+                connection.execute(
+                    """INSERT INTO brokering_outbox(
+                           id, scope_id, portfolio_id, account_id, account_name, week_start, hours, phase,
+                           recipient_query, message_text, message_sha256, status, queued_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?)""",
+                    (
+                        outbox_id, str(scope_id), str(portfolio_id), str(account_id),
+                        str(account_name or account_id), week, asked_hours, str(phase or "") or None,
+                        recipient, reviewed, digest, queued_at,
+                    ),
+                )
+            connection.commit()
+            row = connection.execute("SELECT * FROM brokering_outbox WHERE id=?", (outbox_id,)).fetchone()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return {"outbox": dict(row), "delivery": "queued_not_sent"}
+
+    def _brokering_transition(
+        self,
+        outbox_id: str,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        expected_version: int,
+        allowed_from: Set[str],
+        assignments: str,
+        values: Sequence[Any],
+    ) -> Dict[str, Any]:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM brokering_outbox WHERE id=? AND scope_id=? AND portfolio_id=?",
+                (str(outbox_id), str(scope_id), str(portfolio_id)),
+            ).fetchone()
+            if not row:
+                raise QueueValidationError("Unknown brokering outbox item.")
+            if int(row["version"]) != int(expected_version):
+                raise QueueConflict("The brokering ask changed; list pending asks again.")
+            if str(row["status"]) not in allowed_from:
+                raise QueueValidationError(f"Cannot do that to a {row['status']} brokering ask.")
+            connection.execute(
+                f"UPDATE brokering_outbox SET {assignments}, version=version+1 WHERE id=?",
+                (*values, str(outbox_id)),
+            )
+            connection.commit()
+            updated = connection.execute(
+                "SELECT * FROM brokering_outbox WHERE id=?", (str(outbox_id),)
+            ).fetchone()
+            return dict(updated)
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def claim_brokering_ask(
+        self, outbox_id: str, *, scope_id: str, portfolio_id: str, expected_version: int,
+    ) -> Dict[str, Any]:
+        """Move to ``sending`` before the external call, so a crash cannot duplicate."""
+        return self._brokering_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"pending"}, assignments="status='sending', claimed_at=?", values=(_utc_now(),),
+        )
+
+    def complete_brokering_ask(
+        self,
+        outbox_id: str,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        expected_version: int,
+        recipient_id: str,
+        permalink: str,
+    ) -> Dict[str, Any]:
+        """Mark sent only against a real Slack permalink, and clear the body."""
+        resolved = str(recipient_id or "").strip().upper()
+        link = str(permalink or "").strip()
+        parsed = urlsplit(link)
+        if not re.fullmatch(r"[A-Z][A-Z0-9]{2,}", resolved):
+            raise QueueValidationError("Slack MCP returned an invalid recipient ID.")
+        if parsed.scheme != "https" or not (parsed.hostname or "").lower().endswith(".slack.com"):
+            raise QueueValidationError("Slack MCP returned an invalid message permalink.")
+        return self._brokering_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"sending", "needs_review"},
+            assignments="status='sent', recipient_id=?, message_text='', sent_at=?, permalink=?, error=NULL",
+            values=(resolved, _utc_now(), link),
+        )
+
+    def mark_brokering_uncertain(
+        self, outbox_id: str, *, scope_id: str, portfolio_id: str, expected_version: int, error: str,
+    ) -> Dict[str, Any]:
+        reason = str(error or "").strip()[:500]
+        if not reason:
+            raise QueueValidationError("Describe why the ask needs review.")
+        return self._brokering_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"sending"}, assignments="status='needs_review', error=?", values=(reason,),
+        )
+
+    def retry_brokering_ask(
+        self,
+        outbox_id: str,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        expected_version: int,
+        confirmed_not_delivered: bool,
+    ) -> Dict[str, Any]:
+        if confirmed_not_delivered is not True:
+            raise QueueValidationError(
+                "Confirm that Slack was checked and the ask was not delivered before retrying."
+            )
+        return self._brokering_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"needs_review"},
+            assignments="status='pending', claimed_at=NULL, error=NULL", values=(),
+        )
+
+    def cancel_brokering_ask(
+        self, outbox_id: str, *, scope_id: str, portfolio_id: str, expected_version: int,
+    ) -> Dict[str, Any]:
+        return self._brokering_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"pending"}, assignments="status='cancelled', message_text=''", values=(),
+        )
 
     def planning_suggestions(self, *, scope_id: str, portfolio_id: str) -> List[Dict[str, Any]]:
         connection = self._connect()
