@@ -134,15 +134,34 @@ class AnalysisTests(unittest.TestCase):
         # It must not be credited to any AIOM phase.
         self.assertEqual(0.0, result["delivered_in_template_hours"])
 
-    def test_excluded_and_non_billable_entries_do_not_count(self):
+    def test_attribution_uses_the_same_basis_as_the_reported_hours(self):
+        # `excluded` is a governance annotation that does not reduce billed_hours,
+        # and it is attached later in the pipeline than this module runs. Filtering
+        # on it made the phase totals disagree with the headline by the excluded
+        # amount, which is exactly the bug this pins.
         account = _account(50, 20, [
             _entry(5.0, "AIOM-Agent Building", excluded=True),
             _entry(5.0, "AIOM-Agent Building", billable=False),
             _entry(2.0, "AIOM-Agent Building"),
         ])
-        row = next(r for r in analyze_account(account, catalog=CATALOG)["phases"]
-                   if r["phase_id"] == "awareness_readiness")
-        self.assertEqual(2.0, row["delivered_hours"])
+        result = analyze_account(account, catalog=CATALOG)
+        row = next(r for r in result["phases"] if r["phase_id"] == "awareness_readiness")
+        self.assertEqual(12.0, row["delivered_hours"])
+        # The doubtful portion is reported rather than silently dropped.
+        self.assertEqual(5.0, result["excluded_hours"])
+
+    def test_delivered_plus_unmapped_equals_the_entry_total(self):
+        # The conservation check that catches a mapping or filter regression:
+        # every counted hour must land in a phase or be reported as unmapped.
+        account = _account(50, 20, [
+            _entry(2.0, "AIOM-Agent Building"),
+            _entry(3.0, "SA-Technical Escalation (Billable)"),
+            _entry(1.5, "Totally unknown category"),
+            _entry(1.0, "AIOM-Client Account Meetings", excluded=True),
+        ])
+        result = analyze_account(account, catalog=CATALOG)
+        attributed = sum(r["delivered_hours"] for r in result["phases"]) + result["unmapped_hours"]
+        self.assertAlmostEqual(7.5, attributed, places=2)
 
     def test_an_unmapped_category_is_reported_not_hidden(self):
         account = _account(50, 20, [_entry(3.5, "Some brand new category")])
@@ -181,6 +200,13 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual([], plan["sessions"])
         self.assertEqual(5.0, plan["surplus_hours"])
         self.assertEqual(0.0, plan["template_gap_hours"])
+
+    def test_minutes_are_used_when_hours_are_absent(self):
+        account = _account(50, 20, [{"id": "T9", "date": "2026-08-01", "minutes": 90.0,
+                                    "category": "AIOM-Agent Building", "billable": True}])
+        row = next(r for r in analyze_account(account, catalog=CATALOG)["phases"]
+                   if r["phase_id"] == "awareness_readiness")
+        self.assertEqual(1.5, row["delivered_hours"])
 
     def test_no_current_category_maps_to_scale_and_sustain(self):
         # Documenting a real limitation rather than pretending coverage: none of

@@ -104,6 +104,17 @@ class HoursReconHandler(BaseHTTPRequestHandler):
             except (QueueValidationError, ValueError) as exc:
                 self._json(400, {"error": str(exc)})
             return
+        if path == "/api/delivery":
+            # Delivery mix from logged time: shares are historical, not
+            # commitments, and the endpoint changes nothing.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.delivery_view(
+                    account_id=str((query.get("account_id") or [""])[0]),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
         if path == "/api/catalog":
             # What the remaining hours are supposed to buy, per account and pooled.
             # Read-only: it reports gaps against the published Adoption OS shape.

@@ -33,6 +33,7 @@ from .notifications import (
 from .reconcile import attach_attention, reconcile
 from .planning import build_brief, validate_suggestion
 from .catalog import attach_catalog
+from .delivery import attach_delivery
 from .projection import (
     DEFAULT_WINDOW as PROJECTION_DEFAULT_WINDOW,
     attach_projection,
@@ -155,14 +156,21 @@ class ReconciliationService:
         # written under separate keys. Idempotent, so a cached report gains the
         # projection on read instead of rendering an empty panel.
         attach_projection(result)
-        # Names what the remaining hours are supposed to buy. Read-only and
-        # independent of the reconciled totals: it compares delivered time to
-        # the published Adoption OS shape and never adjusts hours.
-        attach_catalog(result)
         result.setdefault("meta", {})["freshness"] = describe_freshness(
             result.get("meta", {}), report_date=business_today(self.settings["timezone"]),
         )
         self._attach_remediation(result)
+        # Both of these read entry-level quality flags, which _attach_remediation
+        # above is what sets. Attaching them earlier reported every account as
+        # having zero excluded and zero flagged hours.
+        #
+        # Names what the remaining hours are supposed to buy. Read-only and
+        # independent of the reconciled totals: it compares delivered time to
+        # the published Adoption OS shape and never adjusts hours.
+        attach_catalog(result)
+        # Who delivers the hours. Reads the pooled weekly requirement from the
+        # projection above to reframe it as a personal share.
+        attach_delivery(result)
         result["notifications"] = self.notification_summary(result)
         result["layout"] = self.layout_preference()
         # Suggestions are read-only here; each is flagged stale when the report
@@ -829,6 +837,31 @@ class ReconciliationService:
         if result is None:
             raise QueueValidationError(f"No account {account_id!r} in the current report.")
         return result
+
+    def delivery_view(self, *, account_id: str = "") -> Dict[str, Any]:
+        """Delivery mix, pooled or for one account.
+
+        Read-only. It re-reads the entries the reconciler already counted, so it
+        cannot move a reported total.
+        """
+        report = self.data
+        if not account_id:
+            return {
+                "portfolio": report.get("delivery") or {"available": False},
+                "accounts": [{
+                    "account_id": account.get("id"),
+                    "account_name": account.get("name"),
+                    **(account.get("delivery") or {"available": False}),
+                } for account in report.get("accounts") or []],
+            }
+        for account in report.get("accounts") or []:
+            if str(account.get("id")) == str(account_id):
+                return {
+                    "account_id": account.get("id"),
+                    "account_name": account.get("name"),
+                    **(account.get("delivery") or {"available": False}),
+                }
+        raise QueueValidationError(f"No account '{account_id}' in this report.")
 
     def catalog_view(self, *, account_id: str = "") -> Dict[str, Any]:
         """Adoption OS shape versus delivered time, pooled or for one account.

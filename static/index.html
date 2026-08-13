@@ -261,6 +261,23 @@
     .catalog-card ul { margin: 6px 0 0; padding-left: 18px; color: var(--artifact-muted); font-size: 12px; }
     .catalog-card li { margin: 1px 0; }
 
+    /* Delivery mix */
+    .delivery-reframe { padding: 11px 13px; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface-subtle); font-size: 13px; }
+    .delivery-reframe strong { color: var(--artifact-text); }
+    .delivery-basis { color: var(--artifact-muted); font-size: 11px; margin-top: 4px; }
+    .delivery-people { display: grid; gap: 6px; }
+    .delivery-row { display: grid; grid-template-columns: minmax(140px, 1.1fr) minmax(0, 2fr) auto; gap: 12px; align-items: center; font-size: 12px; }
+    .delivery-row.is-self .delivery-who > span:first-child { color: var(--artifact-accent); font-weight: 600; }
+    .delivery-who { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+    .delivery-track { height: 14px; border-radius: 4px; background: var(--artifact-surface-subtle); border: 1px solid var(--artifact-border-soft); overflow: hidden; }
+    .delivery-fill { display: block; height: 100%; background: var(--artifact-accent); }
+    .delivery-row.stale .delivery-fill { background: color-mix(in srgb, var(--artifact-muted) 50%, transparent); }
+    .delivery-figs { color: var(--artifact-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .delivery-figs strong { color: var(--artifact-text); }
+    .delivery-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--artifact-border-soft); color: var(--artifact-muted); white-space: nowrap; }
+    .delivery-tag.active { color: var(--artifact-healthy); border-color: color-mix(in srgb, var(--artifact-healthy) 40%, var(--artifact-border)); }
+    .delivery-warn { padding: 10px 13px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--artifact-warning) 45%, var(--artifact-border)); background: var(--artifact-warning-soft); font-size: 12px; }
+
     /* Controls + table */
     .controls { display: grid; grid-template-columns: minmax(200px, 1fr) 170px 180px auto; gap: var(--artifact-space-3); padding: var(--artifact-space-4); border-bottom: 1px solid var(--artifact-border); }
     .field { display: grid; gap: 5px; }
@@ -748,6 +765,19 @@
         </div>
       </div>
 
+      <div class="panel projection-panel" id="deliveryPanel" style="margin-top: var(--artifact-space-4);" hidden>
+        <div class="panel-head">
+          <div><h2>Who delivers these hours</h2><p class="source-note" id="deliveryNote"></p></div>
+          <span class="pill" id="deliveryPill"></span>
+        </div>
+        <div class="panel-body">
+          <div class="delivery-reframe" id="deliveryReframe"></div>
+          <div class="delivery-warn" id="deliveryWarn" style="margin-top: var(--artifact-space-3);" hidden></div>
+          <div class="delivery-people" id="deliveryPeople" style="margin-top: var(--artifact-space-3);"></div>
+          <p class="catalog-note" id="deliveryCaveat" style="margin-top: var(--artifact-space-3);"></p>
+        </div>
+      </div>
+
       <div class="panel projection-panel" id="planSuggestionsPanel" style="margin-top: var(--artifact-space-4);" hidden>
         <div class="panel-head">
           <div><h2>Suggested plan</h2><p class="source-note" id="planSuggestionsNote"></p></div>
@@ -1036,6 +1066,7 @@
       renderAttention();
       renderProjection();
       renderCatalog();
+      renderDelivery();
       renderPlanSuggestions();
       renderAccounts();
       renderRiskBars();
@@ -1369,6 +1400,7 @@
       // The activity menu depends only on the selected client, never on the
       // capacity inputs, so it is refreshed before any scenario fetch.
       renderCatalog();
+      renderDelivery();
       if (state.projection.window === '8w' && state.projection.weeklyHours === '' && !state.projection.targetDate) {
         renderProjection();
         return;
@@ -1513,11 +1545,73 @@
       $('#catalogCaveat').textContent = caveats.join(' ');
     }
 
+    /* ---------- Delivery mix ---------- */
+    // Reframes the weekly requirement: most hours are delivered by other people,
+    // so the job is brokering rather than personally filling a calendar. Shares
+    // are historical, never commitments, and the copy says so.
+    function renderDelivery() {
+      const panel = $('#deliveryPanel');
+      const portfolioMode = state.projection.mode === 'portfolio';
+      const account = portfolioMode ? null : (state.data.accounts || []).find(item => item.id === state.projection.accountId);
+      const mix = portfolioMode ? state.data.delivery : (account?.delivery);
+      if (!mix?.available) { panel.hidden = true; return; }
+      panel.hidden = false;
+
+      $('#deliveryPill').textContent = plural(mix.distinct_people, 'person', 'people');
+      $('#deliveryNote').textContent = portfolioMode
+        ? `Delivered hours by person. "Active" means time logged in the last ${mix.active_window_days} days.`
+        : 'Delivered hours by person on this client.';
+
+      if (portfolioMode) {
+        $('#deliveryReframe').innerHTML = `<span>${escapeHtml(mix.headline)}</span>`
+          + `<div class="delivery-basis">${escapeHtml(mix.implied_basis)}</div>`;
+      } else {
+        $('#deliveryReframe').innerHTML = `<span>You delivered <strong>${fmt(mix.self_hours)}h</strong> of `
+          + `<strong>${fmt(mix.total_hours)}h</strong> here, across ${escapeHtml(plural(mix.distinct_people, 'person', 'people'))}.</span>`;
+      }
+
+      // The signal worth interrupting for: hours at risk on an account no one on
+      // the AIOM side has ever billed to.
+      const warn = $('#deliveryWarn');
+      if (!portfolioMode && mix.no_self_delivery) {
+        warn.hidden = false;
+        warn.innerHTML = `No AIOM hours have been delivered on this client. Every logged hour came from someone else`
+          + `${mix.primary_deliverer ? `, led by <strong>${escapeHtml(mix.primary_deliverer)}</strong>` : ''}.`;
+      } else if (portfolioMode && Number(state.data.metrics?.delivery_accounts_without_self_hours || 0) > 0) {
+        const names = (state.data.accounts || [])
+          .filter(item => item.delivery?.no_self_delivery)
+          .map(item => `${item.name} (${fmt(item.at_risk_hours || 0)}h at risk)`);
+        warn.hidden = false;
+        warn.innerHTML = `No AIOM hours delivered on ${escapeHtml(plural(names.length, 'client'))}: ${escapeHtml(names.join(', '))}.`;
+      } else {
+        warn.hidden = true;
+      }
+
+      const scale = Math.max(...mix.people.map(person => person.hours), 1);
+      $('#deliveryPeople').innerHTML = mix.people.map(person => {
+        const tag = person.active
+          ? '<span class="delivery-tag active">active</span>'
+          : `<span class="delivery-tag">${person.days_since_last === null ? 'no date' : `${person.days_since_last}d ago`}</span>`;
+        return `<div class="delivery-row ${person.email === mix.self_email ? 'is-self' : ''} ${person.active ? '' : 'stale'}">
+          <span class="delivery-who"><span>${escapeHtml(person.name)}</span>${tag}</span>
+          <span class="delivery-track"><span class="delivery-fill" style="width:${(person.hours / scale) * 100}%"></span></span>
+          <span class="delivery-figs"><strong>${fmt(person.hours)}h</strong> · ${fmt(person.share_pct)}%${portfolioMode ? ` · ${escapeHtml(plural(person.account_count, 'client'))}` : ''}</span>
+        </div>`;
+      }).join('');
+
+      const caveats = [];
+      if (mix.excluded_hours > 0) caveats.push(`Approved governance exclusions cover ${fmt(mix.excluded_hours)}h, which billed hours still include.`);
+      if (mix.flagged_hours > 0) caveats.push(`${fmt(mix.flagged_hours)}h carry a data-quality flag.`);
+      caveats.push('Shares are what was logged, not capacity or availability.');
+      $('#deliveryCaveat').textContent = caveats.join(' ');
+    }
+
     function setProjectionMode(mode, accountId) {
       state.projection.mode = mode === 'client' ? 'client' : 'portfolio';
       if (accountId) state.projection.accountId = String(accountId);
       renderProjection();
       renderCatalog();
+      renderDelivery();
       // A custom capacity or target date must survive the mode switch, so the
       // question the reader was asking is re-answered against the new scope.
       if (state.projection.window !== '8w' || state.projection.weeklyHours !== '' || state.projection.targetDate) {

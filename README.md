@@ -28,6 +28,7 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Opens a selected-path execution workspace with source record links, approval-gated MCP change packets, connector capability boundaries, and owner-specific Slack handoffs without writing or sending from the local app.
 - Builds a deterministic planning brief so Glean Pi can propose context-grounded sessions for the remaining hours, validated against real packages and reviewed locally before anything counts as a plan.
 - Maps remaining hours onto the named Adoption OS activities for the package size, so "43 hours left" becomes the specific workshops and programmes the account has not received.
+- Attributes delivered hours to the people who logged them, reframing the pooled weekly requirement as a personal share plus brokering, and flagging at-risk accounts with no AIOM time at all.
 
 ## Requirements
 
@@ -455,6 +456,29 @@ The shape is a recommendation, not an entitlement: every source slide is labelle
 
 One known limitation: no Rocketlane category in current use describes COE workshops, incentives, onsites, or celebrations, so **Scale & Sustain Long-Term** can only ever show a gap. A test pins that fact so the mapping is updated deliberately rather than by accident.
 
+## Who delivers these hours
+
+The burn-down states a weekly requirement as if one calendar had to satisfy it. On this portfolio the requester delivered about a fifth of the hours and eleven other people delivered the rest, so 8.27 h/week is really closer to two hours of the AIOM's own time plus brokering the remainder. Those are the same number and completely different jobs, and the difference decides whether the requirement gets acted on or dismissed as impossible.
+
+`hours_recon/delivery.py` attributes every counted hour to the person who logged it, pooled and per account:
+
+- **`implied_self_weekly_hours`** applies the observed delivery split to the pooled requirement. It is labelled an extrapolation of a historical mix in both the payload and the UI, because it is not a forecast, an allocation, or anyone's commitment.
+- **`no_self_delivery`** flags an account with logged hours but none from the AIOM. That is a different problem from being behind pace: the account was never worked rather than worked too slowly. On the current portfolio it catches the two accounts holding 58.5 of the 107.5 hours expiring by November.
+- **`active`** marks anyone who logged time within `ACTIVE_WINDOW_DAYS` (56, matching the default observed-pace window), so a stale contributor is not mistaken for available capacity.
+- Names are derived from the email local part, because Rocketlane returns `user_name: null` on every entry here.
+- Email casing is normalised, so one person cannot appear twice.
+
+### Attribution basis
+
+Both this module and the activity catalog attribute **every entry the reconciler counted**, and neither filters on `excluded` or `billable`. Two traps make that the only defensible rule:
+
+- `excluded` is a governance annotation from the remediation store. An approved exclusion does not reduce `billed_hours`, and it is attached later in the report pipeline than these modules run. Filtering on it made attribution disagree with the headline total *and* depend on attach order.
+- `billable` does not express intent: several categories are named "(Non-Billable)" while carrying `billable: true`.
+
+So attribution shares the reported hours' basis, and the doubtful portion is surfaced instead as `excluded_hours` and `flagged_hours`. A test asserts per-account and pooled attribution equal `billed_hours`; that invariant is what caught the filter bug.
+
+`GET /api/delivery` returns the pooled mix plus every account; `?account_id=...` returns one. Also attached as `account.delivery`, pooled under `delivery`, and summarised in `metrics.delivery_*`.
+
 ## Calculation rules
 
 For each billable time entry, packages are eligible when:
@@ -498,6 +522,7 @@ hours_recon/reconcile.py     FIFO, risk, weekly checks, totals
 hours_recon/projection.py    Observed pace, required pace, FIFO burn-down scenarios, and the pooled portfolio plan
 hours_recon/planning.py      Deterministic planning briefs and suggestion validation
 hours_recon/catalog.py       Adoption OS activity catalog: what the remaining hours can buy
+hours_recon/delivery.py      Delivery attribution: who logged the hours, and the personal share
 hours_recon/remediation_policy.py  Versioned path catalog and recommendation policy
 hours_recon/remediation.py   Workstream grouping, identities, impact, and Slack formatting
 hours_recon/remediation_execution.py  MCP packets, source links, capability boundaries, and owner handoffs

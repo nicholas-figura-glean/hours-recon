@@ -95,20 +95,43 @@ def select_template(catalog: Mapping[str, Any], sold_hours: float) -> Optional[D
 
 
 def _counted_entries(entries: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    """Only entries the reconciler counts as consumption.
+    """Every entry the reconciler counted as consumption.
 
-    Category names are unreliable here: several categories are labelled
-    "(Non-Billable)" while carrying ``billable: true``, so the flags decide, not
-    the text.
+    Deliberately unfiltered, so phase totals reconcile with the reported billed
+    hours. Two flags look like they should exclude an entry and must not:
+
+    * ``excluded`` is a governance annotation. An approved exclusion does not
+      reduce ``billed_hours``, and it is attached later in the report pipeline
+      than this module runs, so filtering on it would disagree with the headline
+      and depend on attach order.
+    * ``billable`` is unreliable as intent: several categories are named
+      "(Non-Billable)" while carrying ``billable: true``.
+
+    Hours carrying a quality caveat are reported separately instead.
     """
-    counted = []
-    for entry in entries or []:
-        if entry.get("excluded"):
-            continue
-        if entry.get("billable") is False:
-            continue
-        counted.append(entry)
-    return counted
+    return list(entries or [])
+
+
+def _quality_hours(entries: Iterable[Mapping[str, Any]]) -> Dict[str, float]:
+    rows = list(entries or [])
+    excluded = sum(_hours(item) for item in rows if item.get("excluded"))
+    flagged = sum(
+        _hours(item) for item in rows
+        if not item.get("excluded") and (item.get("quality_signals") or [])
+    )
+    return {"excluded_hours": round(excluded, 2), "flagged_hours": round(flagged, 2)}
+
+
+def _hours(entry: Mapping[str, Any]) -> float:
+    if entry.get("hours") is not None:
+        try:
+            return float(entry.get("hours"))
+        except (TypeError, ValueError):
+            return 0.0
+    try:
+        return float(entry.get("minutes") or 0) / 60.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def analyze_account(
@@ -132,8 +155,9 @@ def analyze_account(
     phases = phase_order(catalog)
     delivered: Dict[str, float] = {item["id"]: 0.0 for item in phases}
     unmapped: Dict[str, float] = {}
-    for entry in _counted_entries(account.get("entries")):
-        hours = float(entry.get("hours") or 0)
+    counted = _counted_entries(account.get("entries"))
+    for entry in counted:
+        hours = _hours(entry)
         category = str(entry.get("category") or "").strip()
         phase = mapping.get(category)
         if phase:
@@ -190,6 +214,7 @@ def analyze_account(
             for name, hours in sorted(unmapped.items(), key=lambda kv: (-kv[1], kv[0]))
         ],
         "unmapped_hours": round(sum(unmapped.values()), 2),
+        **_quality_hours(counted),
         "headline": _headline(rows, plan, remaining),
         "provenance": (catalog.get("provenance") or {}).get("hour_allocations", {}),
     }
