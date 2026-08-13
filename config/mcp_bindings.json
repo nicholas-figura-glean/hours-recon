@@ -10,7 +10,7 @@
     "rejected by the source, or when the user asks for a forced rediscovery."
   ],
   "ttl_days": 7,
-  "verified_on": "2026-08-03",
+  "verified_on": "2026-08-11",
   "scope_id": "salesforce:00D4S000000Ghf0UAC|rocketlane:glean.rocketlane.com",
   "salesforce": {
     "mcp_server": "4691eed7084040a0b2337dff599045eb",
@@ -65,7 +65,7 @@
       "These windows matter: quote-fallback QuoteLineItems have ServiceDate = null,",
       "so without them a quote-fallback package has no service period at all."
     ],
-    "account_schema_verified_on": "2026-08-03"
+    "account_schema_verified_on": "2026-08-11"
   },
   "rocketlane": {
     "mcp_server": "6ff81327937a45b2b73de0c4638c7046",
