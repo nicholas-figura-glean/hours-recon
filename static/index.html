@@ -278,6 +278,21 @@
     .delivery-tag.active { color: var(--artifact-healthy); border-color: color-mix(in srgb, var(--artifact-healthy) 40%, var(--artifact-border)); }
     .delivery-warn { padding: 10px 13px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--artifact-warning) 45%, var(--artifact-border)); background: var(--artifact-warning-soft); font-size: 12px; }
 
+    /* Weekly agenda */
+    .agenda-weeks { display: grid; gap: var(--artifact-space-2); }
+    .agenda-week { border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-surface); overflow: hidden; }
+    .agenda-week.cliff { border-color: color-mix(in srgb, var(--artifact-warning) 50%, var(--artifact-border)); }
+    .agenda-week-head { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; padding: 8px 12px; background: var(--artifact-surface-subtle); border-bottom: 1px solid var(--artifact-border-soft); font-size: 12px; }
+    .agenda-week-head strong { font-size: 13px; }
+    .agenda-week-figs { color: var(--artifact-muted); font-variant-numeric: tabular-nums; }
+    .agenda-session { display: grid; grid-template-columns: auto minmax(0, 1.5fr) minmax(0, 2fr) auto; gap: 10px; align-items: baseline; padding: 7px 12px; font-size: 12px; border-top: 1px solid color-mix(in srgb, var(--artifact-border-soft) 55%, transparent); }
+    .agenda-session:first-of-type { border-top: 0; }
+    .agenda-hours { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .agenda-activity { color: var(--artifact-muted); }
+    .agenda-who { color: var(--artifact-muted); text-align: right; white-space: nowrap; }
+    .agenda-loss { padding: 7px 12px; font-size: 12px; color: var(--artifact-warning); border-top: 1px solid color-mix(in srgb, var(--artifact-warning) 30%, transparent); }
+    .agenda-flag { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--artifact-warning); }
+
     /* Controls + table */
     .controls { display: grid; grid-template-columns: minmax(200px, 1fr) 170px 180px auto; gap: var(--artifact-space-3); padding: var(--artifact-space-4); border-bottom: 1px solid var(--artifact-border); }
     .field { display: grid; gap: 5px; }
@@ -778,6 +793,23 @@
         </div>
       </div>
 
+      <div class="panel projection-panel" id="agendaPanel" style="margin-top: var(--artifact-space-4);" hidden>
+        <div class="panel-head">
+          <div><h2>Weekly agenda</h2><p class="source-note" id="agendaNote"></p></div>
+          <span class="pill" id="agendaPill"></span>
+        </div>
+        <div class="panel-body">
+          <div class="controls" style="margin-bottom: var(--artifact-space-3);">
+            <div class="field"><label for="agendaWeeklyHours">Weekly capacity</label><input id="agendaWeeklyHours" type="number" min="0" step="0.25" placeholder="needed rate"></div>
+            <div class="field"><label for="agendaMaxPerAccount">Max per client / week</label><input id="agendaMaxPerAccount" type="number" min="0" step="0.25" placeholder="no limit"></div>
+            <div class="field"><label for="agendaWeekCount">Weeks</label><input id="agendaWeekCount" type="number" min="1" max="26" step="1" value="8"></div>
+          </div>
+          <p class="catalog-note" id="agendaHeadline"></p>
+          <div class="agenda-weeks" id="agendaWeekList" style="margin-top: var(--artifact-space-3);"></div>
+          <p class="catalog-note" id="agendaCaveat" style="margin-top: var(--artifact-space-3);"></p>
+        </div>
+      </div>
+
       <div class="panel projection-panel" id="planSuggestionsPanel" style="margin-top: var(--artifact-space-4);" hidden>
         <div class="panel-head">
           <div><h2>Suggested plan</h2><p class="source-note" id="planSuggestionsNote"></p></div>
@@ -920,6 +952,7 @@
       arranging: false,
       dragging: null,
       projection: { mode: 'portfolio', accountId: null, window: '8w', weeklyHours: '', targetDate: '', custom: null, portfolio: null, request: 0, timer: null },
+      agenda: { weeklyHours: '', maxPerAccount: '', weeks: '8', data: null, timer: null },
       filters: { search: '', risk: 'all', weeklyOnly: false, sort: 'risk' },
     };
     const riskOrder = { overage: 0, expired: 1, critical: 2, high: 3, medium: 4, healthy: 5, exhausted: 6, none: 7 };
@@ -1067,6 +1100,7 @@
       renderProjection();
       renderCatalog();
       renderDelivery();
+      loadAgenda();
       renderPlanSuggestions();
       renderAccounts();
       renderRiskBars();
@@ -1606,12 +1640,98 @@
       $('#deliveryCaveat').textContent = caveats.join(' ');
     }
 
+    /* ---------- Weekly agenda ---------- */
+    // The synthesis panel: dated weeks carrying hours, the activity those hours
+    // should buy, and who has delivered there. Portfolio-level by nature, since
+    // the whole point is sequencing clients against each other.
+    async function loadAgenda() {
+      const panel = $('#agendaPanel');
+      if (state.projection.mode !== 'portfolio') { panel.hidden = true; return; }
+      const params = new URLSearchParams();
+      if (state.agenda.weeklyHours !== '') params.set('weekly_hours', state.agenda.weeklyHours);
+      if (state.agenda.maxPerAccount !== '') params.set('max_per_account', state.agenda.maxPerAccount);
+      params.set('weeks', state.agenda.weeks || '8');
+      try {
+        const response = await fetch(`/api/agenda?${params}`);
+        const agenda = await response.json();
+        if (!response.ok) throw new Error(agenda.error || `Could not build the agenda (${response.status})`);
+        state.agenda.data = agenda;
+        renderAgenda();
+      } catch (error) {
+        panel.hidden = true;
+        setError(error.message);
+      }
+    }
+
+    function renderAgenda() {
+      const panel = $('#agendaPanel');
+      const agenda = state.agenda.data;
+      if (state.projection.mode !== 'portfolio' || !agenda?.available) { panel.hidden = true; return; }
+      panel.hidden = false;
+      $('#agendaPill').textContent = `${fmt(agenda.weekly_hours)}h/week`;
+      $('#agendaNote').textContent = agenda.capacity_basis === 'required'
+        ? 'Earliest deadline first, at the rate that clears every package.'
+        : 'Earliest deadline first, at the capacity you set.';
+      $('#agendaHeadline').textContent = agenda.headline;
+
+      $('#agendaWeekList').innerHTML = agenda.weeks.map(week => {
+        const sessions = week.sessions.map(session => {
+          // The phase, not a specific activity. Picking activities[0] surfaced
+          // "Client kick-off" for an account already past halfway, because the
+          // catalog lists a phase's activities in template order, not in the
+          // order this client still needs them. The drill-down shows the menu.
+          const activity = session.next_phase || '';
+          const who = session.active_deliverers?.length
+            ? session.active_deliverers.slice(0, 2).join(', ')
+            : 'nobody active';
+          return `<div class="agenda-session">
+            <span class="agenda-hours">${fmt(session.hours)}h</span>
+            <span>${escapeHtml(session.account_name)}${session.expires_this_week ? ' <span class="agenda-flag">expires</span>' : ''}${session.no_self_delivery ? ' <span class="agenda-flag">no AIOM time</span>' : ''}</span>
+            <span class="agenda-activity">${escapeHtml(activity)}</span>
+            <span class="agenda-who">${escapeHtml(who)}</span>
+          </div>`;
+        }).join('');
+        const losses = week.losses.map(loss =>
+          `<div class="agenda-loss">${fmt(loss.hours)}h expired unused on ${escapeHtml(fmtDate(loss.expired_on))} — ${escapeHtml(loss.account_name)}</div>`
+        ).join('');
+        return `<section class="agenda-week ${week.is_cliff ? 'cliff' : ''}">
+          <header class="agenda-week-head">
+            <strong>Week of ${escapeHtml(fmtDate(week.week_start))}</strong>
+            <span class="agenda-week-figs">${fmt(week.planned_hours)}h across ${escapeHtml(plural(week.account_count, 'client'))}</span>
+          </header>
+          ${sessions}${losses}
+        </section>`;
+      }).join('');
+
+      const caveats = [];
+      if (agenda.weeks_total > agenda.weeks_shown) {
+        caveats.push(`Showing ${agenda.weeks_shown} of ${plural(agenda.weeks_total, 'scheduled week')}.`);
+      }
+      if (agenda.max_per_account_weekly === null && agenda.single_account_weeks > 0) {
+        caveats.push(`${plural(agenda.single_account_weeks, 'week')} put the entire capacity on one client, which is optimal but unlikely — set a per-client limit for a realistic week.`);
+      }
+      if (agenda.max_per_account_weekly !== null) {
+        caveats.push(`Capped at ${fmt(agenda.max_per_account_weekly)}h per client per week, so this plan diverges from the burn-down above by design.`);
+      }
+      caveats.push('Capacity only — nothing here is booked and no calendar was consulted.');
+      $('#agendaCaveat').textContent = caveats.join(' ');
+    }
+
+    function agendaInputsChanged() {
+      state.agenda.weeklyHours = $('#agendaWeeklyHours').value;
+      state.agenda.maxPerAccount = $('#agendaMaxPerAccount').value;
+      state.agenda.weeks = $('#agendaWeekCount').value;
+      clearTimeout(state.agenda.timer);
+      state.agenda.timer = setTimeout(loadAgenda, 250);
+    }
+
     function setProjectionMode(mode, accountId) {
       state.projection.mode = mode === 'client' ? 'client' : 'portfolio';
       if (accountId) state.projection.accountId = String(accountId);
       renderProjection();
       renderCatalog();
       renderDelivery();
+      renderAgenda();
       // A custom capacity or target date must survive the mode switch, so the
       // question the reader was asking is re-answered against the new scope.
       if (state.projection.window !== '8w' || state.projection.weeklyHours !== '' || state.projection.targetDate) {
@@ -3068,6 +3188,9 @@
     $('#projectionWindow').addEventListener('change', () => projectionInputsChanged());
     $('#projectionWeeklyHours').addEventListener('input', () => projectionInputsChanged({ debounce: true }));
     $('#projectionTargetDate').addEventListener('change', () => projectionInputsChanged());
+    $('#agendaWeeklyHours').addEventListener('input', () => agendaInputsChanged());
+    $('#agendaMaxPerAccount').addEventListener('input', () => agendaInputsChanged());
+    $('#agendaWeekCount').addEventListener('input', () => agendaInputsChanged());
     // Escape and backdrop clicks must clear selection state, not just hide the modal.
     $('#detail').addEventListener('cancel', event => { event.preventDefault(); closeDetail(); });
     $('#detail').addEventListener('click', event => { if (event.target === $('#detail')) closeDetail(); });

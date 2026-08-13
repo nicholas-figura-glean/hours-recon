@@ -32,6 +32,7 @@ from .notifications import (
 )
 from .reconcile import attach_attention, reconcile
 from .planning import build_brief, validate_suggestion
+from .agenda import DEFAULT_WEEKS as AGENDA_DEFAULT_WEEKS, build_agenda
 from .catalog import attach_catalog
 from .delivery import attach_delivery
 from .projection import (
@@ -837,6 +838,25 @@ class ReconciliationService:
         if result is None:
             raise QueueValidationError(f"No account {account_id!r} in the current report.")
         return result
+
+    def agenda_view(
+        self,
+        *,
+        weekly_hours: Optional[float] = None,
+        weeks: int = AGENDA_DEFAULT_WEEKS,
+        max_per_account: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Dated weekly plan across the portfolio.
+
+        Read-only. Defaults to the rate that clears every package, so the agenda
+        answers what landing everything looks like before any capacity is imposed.
+        """
+        return build_agenda(
+            self.data,
+            weekly_hours=weekly_hours,
+            weeks=weeks,
+            max_per_account=max_per_account,
+        )
 
     def delivery_view(self, *, account_id: str = "") -> Dict[str, Any]:
         """Delivery mix, pooled or for one account.

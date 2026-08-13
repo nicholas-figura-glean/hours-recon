@@ -29,6 +29,7 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Builds a deterministic planning brief so Glean Pi can propose context-grounded sessions for the remaining hours, validated against real packages and reviewed locally before anything counts as a plan.
 - Maps remaining hours onto the named Adoption OS activities for the package size, so "43 hours left" becomes the specific workshops and programmes the account has not received.
 - Attributes delivered hours to the people who logged them, reframing the pooled weekly requirement as a personal share plus brokering, and flagging at-risk accounts with no AIOM time at all.
+- Turns the binding deadline into a dated weekly agenda naming the client, the hours, the Adoption OS phase those hours serve, and who has delivered there before.
 
 ## Requirements
 
@@ -479,6 +480,22 @@ So attribution shares the reported hours' basis, and the doubtful portion is sur
 
 `GET /api/delivery` returns the pooled mix plus every account; `?account_id=...` returns one. Also attached as `account.delivery`, pooled under `delivery`, and summarised in `metrics.delivery_*`.
 
+## Weekly agenda
+
+A rate answers "am I behind". It does not answer "what do I do on Monday". `hours_recon/agenda.py` turns the pooled requirement into dated weeks, each naming the client, the hours, the Adoption OS phase those hours serve, and who has delivered on that account before. It joins the projection, the activity catalog, and the delivery mix into the one view that is actually actionable.
+
+The agenda burns **day by day**, using the same daily budget, the same earliest-deadline-first order, and the same expiry rule as `projection.simulate`, then buckets the result into Monday-to-Sunday weeks. An earlier version allocated a week at a time and was systematically optimistic: it granted a full week of capacity from the Monday before `as_of` and let a package expiring midweek absorb the whole week, under-reporting loss by up to 6h against the projection panel for the same capacity. Two panels disagreeing about the same number is worse than either being coarse, so the burn math is shared and only the presentation is weekly. A test asserts the agenda's total delivery and total loss equal `simulate` at six different capacities.
+
+Totals cover every week, not only the visible ones. Reporting loss inside the shown window alone let the headline claim nothing expired while a cliff sat one week past the cut-off.
+
+### The realism cap
+
+Uncapped earliest-deadline-first will schedule an entire week onto one client, which no customer can absorb: on the current portfolio, 6 of the first 8 weeks put all 8.27h on a single account. `max_per_account` caps what one client takes in a week and spreads the plan realistically.
+
+It is **off by default**, deliberately. The default agenda must reproduce the projection panel exactly, and any cap diverges from it: displaced hours can only increase loss, never reduce it, which a test pins. On this portfolio, capping at 2h per client per week raises projected loss from 67.9h to 80.5h at 4h/week — the real cost of a plan a client can actually accept. The UI labels the divergence whenever a cap is set, and counts single-client weeks when one is not.
+
+`GET /api/agenda` accepts `weekly_hours`, `max_per_account`, and `weeks`. The agenda is computed on request and never attached to the report, so it cannot affect any reported total.
+
 ## Calculation rules
 
 For each billable time entry, packages are eligible when:
@@ -523,6 +540,7 @@ hours_recon/projection.py    Observed pace, required pace, FIFO burn-down scenar
 hours_recon/planning.py      Deterministic planning briefs and suggestion validation
 hours_recon/catalog.py       Adoption OS activity catalog: what the remaining hours can buy
 hours_recon/delivery.py      Delivery attribution: who logged the hours, and the personal share
+hours_recon/agenda.py        Dated weekly plan joining hours, activity, and deliverer
 hours_recon/remediation_policy.py  Versioned path catalog and recommendation policy
 hours_recon/remediation.py   Workstream grouping, identities, impact, and Slack formatting
 hours_recon/remediation_execution.py  MCP packets, source links, capability boundaries, and owner handoffs

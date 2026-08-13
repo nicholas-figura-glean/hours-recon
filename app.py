@@ -104,6 +104,19 @@ class HoursReconHandler(BaseHTTPRequestHandler):
             except (QueueValidationError, ValueError) as exc:
                 self._json(400, {"error": str(exc)})
             return
+        if path == "/api/agenda":
+            # Dated weekly plan. max_per_account caps what one client absorbs in
+            # a week; uncapped reproduces the projection panel exactly.
+            query = parse_qs(urlparse(self.path).query)
+            try:
+                self._json(200, self.service.agenda_view(
+                    weekly_hours=_optional_hours((query.get("weekly_hours") or [None])[0]),
+                    weeks=int((query.get("weeks") or ["8"])[0]),
+                    max_per_account=_optional_hours((query.get("max_per_account") or [None])[0]),
+                ))
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            return
         if path == "/api/delivery":
             # Delivery mix from logged time: shares are historical, not
             # commitments, and the endpoint changes nothing.
