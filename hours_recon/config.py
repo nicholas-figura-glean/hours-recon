@@ -178,6 +178,11 @@ def settings() -> Dict[str, Any]:
         "notification_policy": load_json_optional(
             ROOT / os.getenv("HOURS_RECON_NOTIFY_POLICY_PATH", "config/notification_policy.json")
         ),
+        # Client recipients and explicitly maintained follow-up items. External
+        # email remains blocked unless this file sets external_email_enabled=true.
+        "client_contacts": load_json_optional(
+            ROOT / os.getenv("HOURS_RECON_CLIENT_CONTACTS_PATH", "config/client_contacts.json")
+        ),
         "salesforce_web_base_url": os.getenv("HOURS_RECON_SALESFORCE_WEB_BASE_URL", "https://glean.lightning.force.com").strip(),
         "rocketlane_web_base_url": os.getenv("HOURS_RECON_ROCKETLANE_WEB_BASE_URL", "https://glean.rocketlane.com").strip(),
         "mcp_workspace_url": os.getenv("HOURS_RECON_MCP_WORKSPACE_URL", "https://app.glean.com/chat").strip(),

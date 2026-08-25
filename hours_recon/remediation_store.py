@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from .evidence import TIER_RANK
 from .remediation import METRIC_FIELDS, PRIORITY_RANK, build_workstreams, format_slack_followup
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 ACTIVE_WORKSTREAM_STATUSES = {"open", "acknowledged", "in_progress", "pending_validation", "snoozed"}
 
 # Rocketlane-independent notification vocabulary. Crossing rows are the durable
@@ -27,6 +27,8 @@ EMAIL_OUTBOX_STATUSES = {"pending", "sending", "sent", "needs_review", "cancelle
 # the external call, and only ever 'sent' against a real permalink.
 BROKERING_STATUSES = {"pending", "sending", "sent", "needs_review", "cancelled"}
 BROKERING_ACTIVE = {"pending", "sending", "needs_review"}
+OUTREACH_STATUSES = {"pending", "sending", "sent", "needs_review", "cancelled"}
+OUTREACH_CHANNELS = {"slack", "email"}
 
 
 class QueueError(RuntimeError):
@@ -80,7 +82,7 @@ class RemediationStore:
         connection = self._connect()
         try:
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION}:
+            if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION}:
                 raise QueueError(f"Unsupported remediation database schema version {version}.")
             if version == 1:
                 # The workstream planner intentionally starts clean: v1 cases had no
@@ -266,10 +268,10 @@ class RemediationStore:
                 "slack_message_sha256", "execution_plan_json", "execution_path_id",
                 "execution_prepared_at", "mcp_request_copied_at",
             ):
-                if version in {2, 4, 5, 6, 7, 8, SCHEMA_VERSION} and column not in workstream_columns:
+                if version in {2, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION} and column not in workstream_columns:
                     connection.execute(f"ALTER TABLE workstreams ADD COLUMN {column} TEXT")
             instance_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(instances)").fetchall()}
-            if version in {2, 4, 5, 6, 7, 8, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
+            if version in {2, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION} and "last_governed_tier" not in instance_columns:
                 connection.execute("ALTER TABLE instances ADD COLUMN last_governed_tier TEXT")
             connection.executescript(
                 """
@@ -584,7 +586,38 @@ class RemediationStore:
                         recipient_query COLLATE NOCASE
                     )
                     WHERE status IN ('pending', 'sending', 'needs_review');
-                PRAGMA user_version = 9;
+                -- Weekly partner and client outreach. Both channels use one
+                -- lifecycle, but delivery remains channel-specific in Glean Pi.
+                CREATE TABLE IF NOT EXISTS outreach_outbox (
+                    id TEXT PRIMARY KEY,
+                    draft_id TEXT NOT NULL,
+                    scope_id TEXT NOT NULL,
+                    portfolio_id TEXT NOT NULL,
+                    channel TEXT NOT NULL CHECK(channel IN ('slack','email')),
+                    kind TEXT NOT NULL,
+                    recipient_query TEXT NOT NULL,
+                    recipients_json TEXT NOT NULL,
+                    recipient_name TEXT NOT NULL,
+                    subject TEXT,
+                    body_text TEXT NOT NULL,
+                    body_sha256 TEXT NOT NULL,
+                    account_ids_json TEXT NOT NULL,
+                    basis_json TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    queued_at TEXT NOT NULL,
+                    claimed_at TEXT,
+                    sent_at TEXT,
+                    provider_message_id TEXT,
+                    permalink TEXT,
+                    error TEXT,
+                    version INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE INDEX IF NOT EXISTS idx_outreach_outbox_scope_status
+                    ON outreach_outbox(scope_id, portfolio_id, channel, status, queued_at);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_outreach_outbox_active_draft
+                    ON outreach_outbox(scope_id, portfolio_id, draft_id)
+                    WHERE status IN ('pending', 'sending', 'needs_review');
+                PRAGMA user_version = 10;
                 """
             )
             connection.commit()
@@ -1291,7 +1324,9 @@ class RemediationStore:
     #: Only these keys are stored, and only these values. A layout preference is
     #: cosmetic, so it must never become a channel for arbitrary persisted content.
     LAYOUT_SLOTS = {
-        "sections": {"worklist", "projection", "overview", "quality"},
+        "summary_sections": {"outlook", "quality_summary", "overview"},
+        "planner_sections": {"worklist", "outreach", "projection", "notifications"},
+        "quality_sections": {"quality"},
         "hero": {"remaining", "overage", "expired"},
         "overview_panels": {"risk", "weekly"},
     }
@@ -1306,6 +1341,17 @@ class RemediationStore:
         never hide a section of the dashboard.
         """
         supplied = dict(layout or {})
+        # Layouts saved before the three-tab shell used one cross-page section
+        # order. Split that order by destination tab so existing preferences are
+        # preserved without allowing a tile to cross tab boundaries.
+        legacy = supplied.get("sections")
+        if isinstance(legacy, (list, tuple)):
+            for group, allowed in (
+                ("summary_sections", cls.LAYOUT_SLOTS["summary_sections"]),
+                ("planner_sections", cls.LAYOUT_SLOTS["planner_sections"]),
+                ("quality_sections", cls.LAYOUT_SLOTS["quality_sections"]),
+            ):
+                supplied.setdefault(group, [str(item) for item in legacy if str(item) in allowed])
         normalized: Dict[str, List[str]] = {}
         for group, allowed in cls.LAYOUT_SLOTS.items():
             raw = supplied.get(group)
@@ -1324,11 +1370,9 @@ class RemediationStore:
     @classmethod
     def _canonical_layout(cls) -> Dict[str, List[str]]:
         return {
-            # "What do I do this week" leads, because that is the question a daily
-            # reader opens this with. One worklist carries it: the old thisweek /
-            # attention / accounts trio rendered the same clients three times and
-            # left the reader to reconcile them. The 90-day totals stay one screen away.
-            "sections": ["worklist", "projection", "overview", "quality"],
+            "summary_sections": ["outlook", "quality_summary", "overview"],
+            "planner_sections": ["worklist", "outreach", "projection", "notifications"],
+            "quality_sections": ["quality"],
             "hero": ["remaining", "overage", "expired"],
             "overview_panels": ["risk", "weekly"],
         }
@@ -2000,6 +2044,266 @@ class RemediationStore:
         return self._brokering_transition(
             outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
             allowed_from={"pending"}, assignments="status='cancelled', message_text=''", values=(),
+        )
+
+    # ------------------------------------------------------------------
+    # Weekly staff/client outreach
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _outreach_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        result = dict(row)
+        result["recipients"] = _loads(result.pop("recipients_json", "[]"), [])
+        result["account_ids"] = _loads(result.pop("account_ids_json", "[]"), [])
+        result["basis"] = _loads(result.pop("basis_json", "{}"), {})
+        return result
+
+    def outreach_outbox(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        channel: Optional[str] = None,
+        status: Optional[str] = None,
+        account_ids: Optional[Iterable[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        if channel and channel not in OUTREACH_CHANNELS:
+            raise QueueValidationError(f"Unknown outreach channel '{channel}'.")
+        if status and status not in OUTREACH_STATUSES:
+            raise QueueValidationError(f"Unknown outreach status '{status}'.")
+        query = "SELECT * FROM outreach_outbox WHERE scope_id=? AND portfolio_id=?"
+        values: List[Any] = [str(scope_id), str(portfolio_id)]
+        if channel:
+            query += " AND channel=?"
+            values.append(channel)
+        if status:
+            query += " AND status=?"
+            values.append(status)
+        query += " ORDER BY queued_at DESC, id DESC"
+        connection = self._connect()
+        try:
+            rows = connection.execute(query, values).fetchall()
+        finally:
+            connection.close()
+        owned = {str(value) for value in account_ids} if account_ids is not None else None
+        result = []
+        for row in rows:
+            decoded = self._outreach_dict(row)
+            row_accounts = {str(value) for value in decoded.get("account_ids") or []}
+            if owned is not None and (not row_accounts or not row_accounts.issubset(owned)):
+                continue
+            result.append(decoded)
+        return result
+
+    def queue_outreach(
+        self,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        draft: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        """Store one server-built, reviewed outreach draft. Never sends it."""
+        draft_id = str(draft.get("draft_id") or "").strip()
+        channel = str(draft.get("channel") or "").strip().lower()
+        kind = str(draft.get("kind") or "").strip()
+        body = str(draft.get("body") or "").strip()
+        subject = str(draft.get("subject") or "").strip() or None
+        recipients = sorted({str(value or "").strip().lower() for value in draft.get("recipients") or [] if str(value or "").strip()})
+        recipient_query = str(draft.get("recipient") or (recipients[0] if recipients else "")).strip().lower()
+        account_ids = sorted({str(value or "").strip() for value in draft.get("account_ids") or [] if str(value or "").strip()})
+        if not draft_id or len(draft_id) > 100:
+            raise QueueValidationError("Outreach draft has no valid ID.")
+        if channel not in OUTREACH_CHANNELS:
+            raise QueueValidationError("Outreach channel must be Slack or email.")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{2,80}", kind):
+            raise QueueValidationError("Outreach kind is invalid.")
+        if not body or len(body) > (4000 if channel == "slack" else 20_000):
+            raise QueueValidationError("Outreach body is empty or too long for its channel.")
+        if "— sent via Glean Pi" not in body:
+            raise QueueValidationError("Outreach is missing Glean Pi attribution.")
+        if not recipient_query or not recipients or len(recipients) > 20:
+            raise QueueValidationError("Outreach needs one or more reviewed recipients.")
+        if channel == "slack" and len(recipients) != 1:
+            raise QueueValidationError("Slack outreach supports exactly one recipient per digest.")
+        if channel == "email" and (not subject or len(subject) > 250):
+            raise QueueValidationError("Client email needs a subject under 250 characters.")
+        if not account_ids:
+            raise QueueValidationError("Outreach must be bound to at least one account.")
+        basis = dict(draft.get("basis") or {})
+        basis_json = _json(basis)
+        if len(basis_json) > 100_000:
+            raise QueueValidationError("Outreach evidence is too large to queue safely.")
+        digest = sha256(body.encode("utf-8")).hexdigest()
+        outbox_id = "hro1_" + sha256(
+            f"{scope_id}\n{portfolio_id}\n{draft_id}\n{digest}".encode("utf-8")
+        ).hexdigest()
+        now = _utc_now()
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            same = connection.execute("SELECT * FROM outreach_outbox WHERE id=?", (outbox_id,)).fetchone()
+            if same and str(same["status"]) in OUTREACH_STATUSES - {"cancelled"}:
+                connection.commit()
+                return {"outbox": self._outreach_dict(same), "delivery": "already_" + str(same["status"])}
+            active = connection.execute(
+                """SELECT * FROM outreach_outbox
+                   WHERE scope_id=? AND portfolio_id=? AND draft_id=?
+                     AND status IN ('pending','sending','needs_review')
+                   ORDER BY queued_at DESC LIMIT 1""",
+                (str(scope_id), str(portfolio_id), draft_id),
+            ).fetchone()
+            if active:
+                raise QueueConflict("This outreach draft is already queued or needs review.")
+            values = (
+                draft_id, str(scope_id), str(portfolio_id), channel, kind,
+                recipient_query, _json(recipients), str(draft.get("recipient_name") or ""),
+                subject, body, digest, _json(account_ids), basis_json, now,
+            )
+            if same:
+                connection.execute(
+                    """UPDATE outreach_outbox SET channel=?, kind=?, recipient_query=?, recipients_json=?,
+                       recipient_name=?, subject=?, body_text=?, body_sha256=?, account_ids_json=?, basis_json=?,
+                       status='pending', queued_at=?, claimed_at=NULL, sent_at=NULL,
+                       provider_message_id=NULL, permalink=NULL, error=NULL, version=version+1 WHERE id=?""",
+                    (
+                        channel, kind, recipient_query, _json(recipients), str(draft.get("recipient_name") or ""),
+                        subject, body, digest, _json(account_ids), basis_json, now, outbox_id,
+                    ),
+                )
+            else:
+                connection.execute(
+                    """INSERT INTO outreach_outbox(
+                           id, draft_id, scope_id, portfolio_id, channel, kind, recipient_query,
+                           recipients_json, recipient_name, subject, body_text, body_sha256,
+                           account_ids_json, basis_json, status, queued_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)""",
+                    (outbox_id, *values),
+                )
+            connection.commit()
+            row = connection.execute("SELECT * FROM outreach_outbox WHERE id=?", (outbox_id,)).fetchone()
+            return {"outbox": self._outreach_dict(row), "delivery": "queued_not_sent"}
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def _outreach_transition(
+        self,
+        outbox_id: str,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        expected_version: int,
+        allowed_from: Set[str],
+        assignments: str,
+        values: Sequence[Any],
+    ) -> Dict[str, Any]:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM outreach_outbox WHERE id=? AND scope_id=? AND portfolio_id=?",
+                (str(outbox_id), str(scope_id), str(portfolio_id)),
+            ).fetchone()
+            if not row:
+                raise QueueValidationError("Unknown outreach outbox item.")
+            if int(row["version"]) != int(expected_version):
+                raise QueueConflict("The outreach item changed; list the outbox again.")
+            if str(row["status"]) not in allowed_from:
+                raise QueueValidationError(f"Cannot do that to {row['status']} outreach.")
+            connection.execute(
+                f"UPDATE outreach_outbox SET {assignments}, version=version+1 WHERE id=?",
+                (*values, str(outbox_id)),
+            )
+            connection.commit()
+            updated = connection.execute(
+                "SELECT * FROM outreach_outbox WHERE id=?", (str(outbox_id),)
+            ).fetchone()
+            return self._outreach_dict(updated)
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def claim_outreach(
+        self, outbox_id: str, *, scope_id: str, portfolio_id: str, expected_version: int,
+    ) -> Dict[str, Any]:
+        return self._outreach_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"pending"}, assignments="status='sending', claimed_at=?", values=(_utc_now(),),
+        )
+
+    def complete_outreach(
+        self,
+        outbox_id: str,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        expected_version: int,
+        provider_message_id: str,
+        permalink: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        rows = self.outreach_outbox(scope_id=scope_id, portfolio_id=portfolio_id)
+        row = next((item for item in rows if item["id"] == str(outbox_id)), None)
+        if not row:
+            raise QueueValidationError("Unknown outreach outbox item.")
+        provider_id = str(provider_message_id or "").strip()
+        link = str(permalink or "").strip() or None
+        if not provider_id or len(provider_id) > 500:
+            raise QueueValidationError("Delivery returned no valid provider message ID.")
+        if row["channel"] == "slack":
+            parsed = urlsplit(link or "")
+            if not re.fullmatch(r"[A-Z][A-Z0-9]{2,}", provider_id.upper()):
+                raise QueueValidationError("Slack returned an invalid recipient ID.")
+            if parsed.scheme != "https" or not (parsed.hostname or "").lower().endswith(".slack.com"):
+                raise QueueValidationError("Slack returned an invalid message permalink.")
+            provider_id = provider_id.upper()
+        elif link:
+            parsed = urlsplit(link)
+            if parsed.scheme != "https" or not parsed.hostname:
+                raise QueueValidationError("Email delivery returned an invalid permalink.")
+        return self._outreach_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"sending", "needs_review"},
+            assignments="status='sent', provider_message_id=?, body_text='', sent_at=?, permalink=?, error=NULL",
+            values=(provider_id, _utc_now(), link),
+        )
+
+    def mark_outreach_uncertain(
+        self, outbox_id: str, *, scope_id: str, portfolio_id: str, expected_version: int, error: str,
+    ) -> Dict[str, Any]:
+        reason = str(error or "").strip()[:500]
+        if not reason:
+            raise QueueValidationError("Describe why outreach delivery needs review.")
+        return self._outreach_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"sending"}, assignments="status='needs_review', error=?", values=(reason,),
+        )
+
+    def retry_outreach(
+        self,
+        outbox_id: str,
+        *,
+        scope_id: str,
+        portfolio_id: str,
+        expected_version: int,
+        confirmed_not_delivered: bool,
+    ) -> Dict[str, Any]:
+        if confirmed_not_delivered is not True:
+            raise QueueValidationError("Confirm the message was not delivered before retrying outreach.")
+        return self._outreach_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"needs_review"}, assignments="status='pending', claimed_at=NULL, error=NULL", values=(),
+        )
+
+    def cancel_outreach(
+        self, outbox_id: str, *, scope_id: str, portfolio_id: str, expected_version: int,
+    ) -> Dict[str, Any]:
+        return self._outreach_transition(
+            outbox_id, scope_id=scope_id, portfolio_id=portfolio_id, expected_version=expected_version,
+            allowed_from={"pending"}, assignments="status='cancelled', body_text=''", values=(),
         )
 
     def planning_suggestions(self, *, scope_id: str, portfolio_id: str) -> List[Dict[str, Any]]:

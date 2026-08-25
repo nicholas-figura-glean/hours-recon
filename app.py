@@ -208,6 +208,20 @@ class HoursReconHandler(BaseHTTPRequestHandler):
             except QueueError as exc:
                 self._json(503, {"error": str(exc)})
             return
+        if path == "/api/outreach/outbox":
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            query = parse_qs(urlparse(self.path).query)
+            channel = str((query.get("channel") or [""])[0]) or None
+            status = str((query.get("status") or ["pending"])[0])
+            try:
+                self._json(200, {"outbox": self.service.outreach_outbox(channel=channel, status=status)})
+            except QueueValidationError as exc:
+                self._json(400, {"error": str(exc)})
+            except QueueError as exc:
+                self._json(503, {"error": str(exc)})
+            return
         if path == "/api/notifications/outbox":
             if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
                 self._json(403, {"error": "Invalid remediation action token."})
@@ -377,6 +391,31 @@ class HoursReconHandler(BaseHTTPRequestHandler):
                         week_start=body.get("week_start"),
                         phase=body.get("phase"),
                     )
+                self._json(200, result)
+            except (QueueValidationError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
+            except QueueConflict as exc:
+                self._json(409, {"error": str(exc)})
+            except QueueError as exc:
+                self._json(503, {"error": str(exc)})
+            return
+        outreach_match = re.fullmatch(
+            r"/api/outreach/outbox/(hro1_[a-f0-9]{64})/(claim|sent|uncertain|retry|cancel)", path,
+        )
+        if path == "/api/outreach/queue" or outreach_match:
+            if not secrets.compare_digest(self.headers.get("X-Hours-Recon-Action-Token", ""), self.service.action_token):
+                self._json(403, {"error": "Invalid remediation action token."})
+                return
+            try:
+                body = self._read_json_body() or {}
+                if outreach_match:
+                    result = self.service.outreach_transition(
+                        outbox_id=outreach_match.group(1),
+                        action=outreach_match.group(2),
+                        payload=body,
+                    )
+                else:
+                    result = self.service.queue_outreach(draft_id=str(body.get("draft_id") or ""))
                 self._json(200, result)
             except (QueueValidationError, ValueError) as exc:
                 self._json(400, {"error": str(exc)})

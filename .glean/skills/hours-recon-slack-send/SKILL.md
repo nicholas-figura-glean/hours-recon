@@ -1,11 +1,11 @@
 ---
 name: hours-recon-slack-send
-description: Send reviewed messages from the local Hours Recon Slack MCP outbox through the user's authenticated Slack identity. Use when the user says “send pending Hours Recon messages,” “send the queued Hours Recon follow-ups,” or asks to process the Hours Recon Slack outbox.
+description: Send reviewed data-quality follow-ups and weekly AE/AISM digests from local Hours Recon Slack outboxes through the user's authenticated Slack identity. Use when the user says “send pending Hours Recon messages,” “send the queued Hours Recon follow-ups,” or asks to process the Hours Recon Slack outboxes.
 ---
 
 # Hours Recon Slack MCP Send
 
-Use the connected Slack MCP tools to deliver messages that the user already reviewed and explicitly queued in the local Hours Recon dashboard. The local app never stores Slack credentials and never sends the messages itself.
+Use the connected Slack MCP tools to deliver messages that the user already reviewed and explicitly queued in the local Hours Recon dashboard. This covers both data-quality workstream follow-ups and weekly AE/AISM account digests. The local app never stores Slack credentials and never sends the messages itself.
 
 ## Preconditions
 
@@ -13,44 +13,53 @@ Use the connected Slack MCP tools to deliver messages that the user already revi
 - The local dashboard must be running, normally at `http://127.0.0.1:8765`.
 - Treat the user's request to **send pending/queued Hours Recon messages** as the final send instruction only for items currently returned by the pending outbox.
 - Never send an item with status `sending`, `needs_review`, `sent`, or `cancelled`.
-- Never modify the queued `message_text`; it is the exact body reviewed in the dashboard and already contains the required Glean Pi attribution.
+- Never modify queued `message_text` or `body_text`; it is the exact body reviewed in the dashboard and already contains the required Glean Pi attribution.
 
 ## Workflow
 
-1. List pending items with:
+1. List both pending outboxes:
 
    ```bash
    python3 scripts/hours_recon_slack_outbox.py list --status pending
+   python3 scripts/hours_recon_outreach_outbox.py list --channel slack --status pending
    ```
 
-2. If there are no pending items, tell the user and stop.
-3. Process items **sequentially**, never in parallel.
+2. If both are empty, tell the user and stop.
+3. Process all items **sequentially**, never in parallel. A data-quality row uses `message_text`; a staff-outreach row uses `body_text`. Never combine rows or edit either body.
 4. Resolve `recipient_query` exactly:
    - A Slack user ID can be used directly.
    - For a name, email, or `@handle`, call `glean_Slack_MCP_slack_search_users`. Require one unambiguous exact user and use its `user_id` as `channel_id`.
    - For `#channel`, call `glean_Slack_MCP_slack_search_channels`. Require one exact channel and use its channel ID.
    - If resolution is ambiguous or absent, leave the item pending, report the problem, and continue to the next item. Never guess.
-5. Immediately before the external send, atomically claim the item using the `id` and `version` from the list response:
+5. Immediately before the external send, atomically claim the item using the matching script, its `id`, and `version`:
 
    ```bash
+   # Data-quality follow-up
    python3 scripts/hours_recon_slack_outbox.py claim <outbox_id> --version <version>
+   # AE/AISM weekly outreach
+   python3 scripts/hours_recon_outreach_outbox.py claim <outbox_id> --version <version>
    ```
 
-   Re-read `message_text`, `recipient_query`, and the incremented `version` from the claim response. If claiming fails, do not send.
+   Re-read the claimed body (`message_text` or `body_text`), `recipient_query`, and incremented `version`. If claiming fails, do not send.
 6. Call `glean_Slack_MCP_slack_send_message` exactly once with:
    - `channel_id`: the resolved user or channel ID.
-   - `message`: the claimed `message_text`, unchanged.
+   - `message`: the claimed body, unchanged.
    - `_user_goal`: the user's exact request from this turn.
-7. Only after Slack MCP returns a real message permalink, record delivery using the claimed item's incremented version:
+7. Only after Slack MCP returns a real message permalink, record delivery using the matching script and claimed version:
 
    ```bash
+   # Data-quality follow-up
    python3 scripts/hours_recon_slack_outbox.py sent <outbox_id> --version <claimed_version> --recipient-id <resolved_id> --permalink <slack_permalink>
+   # AE/AISM weekly outreach (provider ID is the resolved Slack user ID)
+   python3 scripts/hours_recon_outreach_outbox.py sent <outbox_id> --version <claimed_version> --provider-message-id <resolved_id> --permalink <slack_permalink>
    ```
 
-8. If the Slack send call errors or its delivery result is uncertain, do **not** retry. Mark the item for review so a later run cannot duplicate it:
+8. If the Slack send call errors or its delivery result is uncertain, do **not** retry. Mark the item with the matching script so a later run cannot duplicate it:
 
    ```bash
    python3 scripts/hours_recon_slack_outbox.py uncertain <outbox_id> --version <claimed_version> --error "<short error>"
+   # or
+   python3 scripts/hours_recon_outreach_outbox.py uncertain <outbox_id> --version <claimed_version> --error "<short error>"
    ```
 
 9. If Slack confirms delivery but recording the permalink fails, report the Slack permalink and the audit failure. Do not resend.
@@ -60,6 +69,8 @@ Use the connected Slack MCP tools to deliver messages that the user already revi
 
       ```bash
       python3 scripts/hours_recon_slack_outbox.py retry <outbox_id> --version <version> --confirmed-not-delivered
+      # or, for AE/AISM outreach
+      python3 scripts/hours_recon_outreach_outbox.py retry <outbox_id> --version <version> --confirmed-not-delivered
       ```
 
 11. Return a concise result with each recipient and Slack message link.

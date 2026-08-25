@@ -20,9 +20,11 @@ A local, read-only AIOM dashboard that reconciles hours sold in Salesforce with 
 - Leads with one figure: hours at risk in the next 90 days, plus a short ranked list of the accounts actively losing hours.
 - Projects each client's remaining hours to package expiration, compares trailing delivery pace with the flat weekly pace needed to land every hour, and models custom weekly-capacity and finish-by-date scenarios without changing reconciled totals.
 - Plans the whole portfolio against one shared weekly capacity, so the required pace reflects capacity freed as each deadline passes rather than assuming one calendar per client, and names which clients get served and which starve at a given rate.
-- Opens on the current week's dated plan rather than a 90-day total, because the daily question is what to do, not how bad the quarter looks.
+- Splits the dashboard into three addressable views: Summary for portfolio health, Data Quality for Salesforce/Rocketlane cleanup, and Weekly Planner for the dated operating loop.
+- Shows the current portfolio burn rate, required rate, volume-only completion date, hours that expire before that date, and a compact governed/provisional data-quality scorecard on Summary.
 - Differentiates every attention row by what it actually needs — required rate, observed pace, whether the AIOM has ever worked it, and the next Adoption OS phase — instead of repeating one generic instruction.
-- Turns the brokering half of the job into a reviewable action: a deterministic ask for hours, queued locally and sent by Glean Pi through the user's own Slack identity.
+- Turns the brokering half of the job into reviewable actions: capacity asks plus one weekly digest per AE/AISM, queued locally and sent by Glean Pi through the user's own Slack identity.
+- Generates deterministic client sync requests from reconciled facts and follow-ups from explicitly configured outstanding items; external email queueing is off by default and delivery requires a separate Gmail skill invocation.
 - Says what the reload button actually does. In MCP mode it reprocesses the snapshot on disk and never claims to have called a source system.
 - Distinguishes hours that slipped from deadlines that moved inside the 90-day window, so the calendar advancing does not read as a regression.
 - Reports how current the data is as a single explicit signal, so a stale pull reads as "refresh me", not as dozens of evidence failures.
@@ -51,7 +53,7 @@ There are no third-party Python or JavaScript dependencies. Direct Salesforce/Ro
 python3 app.py --demo
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787).
 
 Demo mode uses fictional data and is always labeled clearly in the dashboard.
 
@@ -72,7 +74,7 @@ Demo mode uses fictional data and is always labeled clearly in the dashboard.
    python3 app.py
    ```
 
-4. Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The dashboard labels the source as **MCP data**.
+4. Open [http://127.0.0.1:8787](http://127.0.0.1:8787). The dashboard labels the source as **MCP data**.
 
 Glean Pi owns the authenticated MCP session; the standalone Python server cannot inherit it. Therefore, a new external fetch is initiated from Pi. **Reload snapshot** in the dashboard reprocesses the latest snapshot but does not call MCP itself.
 
@@ -423,11 +425,38 @@ The queue is a separate table from the remediation Slack outbox, because that on
 
 An accepted ask changes no reported hours. Only a later refresh, once the time exists in Rocketlane, moves a number. The helper CLI is `scripts/hours_recon_ask_outbox.py`; normal users should invoke the skill through natural language.
 
+### Weekly partner and client outreach
+
+The Weekly Planner builds two additional deterministic draft sets in `hours_recon/outreach.py`:
+
+- **AE/AISM Slack:** Salesforce Account Owner is the AE and each Rocketlane Project Owner is the AISM. Accounts that are at risk, behind/no-signal, or carry open source work are grouped into one digest per person rather than one interruption per account.
+- **Client email:** accounts needing outreach receive a sync-request draft with remaining/at-risk hours and an agenda from the Adoption OS catalog. Outstanding-item follow-ups are generated only from items explicitly maintained in `config/client_contacts.json`; internal remediation titles are never presented as client commitments.
+
+Client recipients are also read from `config/client_contacts.json`, keyed by Salesforce account ID (account name is a fallback). The shipped file contains no contacts and sets `external_email_enabled` to `false`. A missing contact leaves a reviewable draft with a blank recipient; either condition blocks queueing. Set the flag to `true` only after adding and reviewing contacts:
+
+```json
+{
+  "schema_version": 1,
+  "external_email_enabled": true,
+  "accounts": {
+    "001...": {
+      "contacts": [{"name": "Casey", "email": "casey@client.example", "role": "Sponsor"}],
+      "outstanding_items": [
+        {"item": "Confirm the champion list", "due_on": "2026-08-20"},
+        "Share workshop availability"
+      ]
+    }
+  }
+}
+```
+
+Queueing stores a server-built draft ID, never browser-authored message text, and does not send. Tell Pi **“send pending Hours Recon messages”** for AE/AISM Slack or **“send pending Hours Recon client emails”** for Gmail. Both channels claim immediately before the external call, require provider evidence before recording `sent`, stop at `needs_review` on uncertainty, and clear the reviewed body after send/cancel. The helper is `scripts/hours_recon_outreach_outbox.py`.
+
 ### Remembered state
 
-Layout was already persisted server-side, but the planning assumptions were not, so the operator retyped the same weekly capacity every morning. Planner scope, observed window, weekly capacity, finish-by date, agenda capacity, per-client cap, week count, and the account filters now persist in `localStorage` under `hours-recon.preferences.v1`. A saved finish-by date in the past is discarded rather than restored.
+Layout order is persisted server-side within each dashboard tab, so a tile cannot cross from Summary into Weekly Planner. The active dashboard tab, planner scope, observed window, weekly capacity, finish-by date, agenda capacity, per-client cap, week count, and account filters persist in `localStorage` under `hours-recon.preferences.v1`. A saved finish-by date in the past is discarded rather than restored.
 
-The open account, its tab, and the planner's selected client are held in the URL fragment (`#account=001...&tab=plan`), so a view can be bookmarked, shared with the AE who owns it, and recovered after a reload. A fragment naming an account outside the current report degrades to the portfolio view.
+The dashboard tab, open account, its detail tab, and the planner's selected client are held in the URL fragment (`#tab=planner&account=001...&detail=plan`), so a view can be bookmarked and recovered after reload. Legacy detail links using `tab=plan` still resolve. A fragment naming an account outside the current report degrades to the portfolio view.
 
 Keyboard: `/` focuses search, `j`/`k` walk the attention list with focus landing on each row's own button, `p` jumps to this week, `r` reloads, `?` prints the list, and `Esc` closes. None of them fire while typing or with a modifier held.
 
@@ -450,6 +479,9 @@ Local data and workflow endpoints:
 - `POST /api/remediation/slack/outbox/{outbox_id}/{claim|sent|uncertain|retry}`
 - `GET /api/brokering/draft?account_id=...`
 - `POST /api/brokering/queue`
+- `POST /api/outreach/queue`
+- `GET /api/outreach/outbox?channel={slack|email}&status=pending`
+- `POST /api/outreach/outbox/{outbox_id}/{claim|sent|uncertain|retry|cancel}`
 - `GET /api/brokering/outbox?status=pending`
 - `POST /api/brokering/outbox/{outbox_id}/{claim|sent|uncertain|retry|cancel}`
 - `POST /api/refresh`
@@ -637,6 +669,8 @@ hours_recon/delivery.py      Delivery attribution: who logged the hours, and the
 hours_recon/agenda.py        Dated weekly plan joining hours, activity, and deliverer
 hours_recon/attention.py     Differentiated attention rows: pace, deliverer mix, phase, and the decision
 hours_recon/brokering.py     Deterministic asks for delivery capacity
+hours_recon/outreach.py       Deterministic AE/AISM digests and client email drafts
+hours_recon/quality.py        Compact data-quality scorecard for Summary
 hours_recon/remediation_policy.py  Versioned path catalog and recommendation policy
 hours_recon/remediation.py   Workstream grouping, identities, impact, and Slack formatting
 hours_recon/remediation_execution.py  MCP packets, source links, capability boundaries, and owner handoffs
@@ -646,10 +680,12 @@ hours_recon/source_refresh.py  Dashboard-triggered full source refresh via a loc
 scripts/hours_recon_source_outbox.py  Loopback source-action helper used by the Pi skill
 scripts/hours_recon_request_refresh.py  Queues a source refresh for the Pi automation and waits for publication
 scripts/hours_recon_planning.py  Loopback planning-brief and suggestion helper used by the Pi skill
-scripts/hours_recon_slack_outbox.py  Loopback Slack helper used by the Pi skill
+scripts/hours_recon_slack_outbox.py  Loopback remediation Slack helper used by the Pi skill
+scripts/hours_recon_outreach_outbox.py  Loopback staff/client outreach helper
 .glean/skills/hours-recon-source-execute/  Authenticated Salesforce/Rocketlane write playbook
 .glean/skills/hours-recon-plan-hours/  Context-grounded hour planning playbook
-.glean/skills/hours-recon-slack-send/  Authenticated Slack MCP send playbook
+.glean/skills/hours-recon-slack-send/  Authenticated remediation + AE/AISM Slack send playbook
+.glean/skills/hours-recon-client-email-send/  Authenticated client Gmail send playbook
 .glean/skills/hours-recon-ask-send/  Authenticated brokering-ask send playbook
 scripts/hours_recon_ask_outbox.py  Loopback brokering-ask helper used by the Pi skill
 static/index.html            Interactive dashboard

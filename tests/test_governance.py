@@ -1651,50 +1651,66 @@ class LayoutPreferenceTests(unittest.TestCase):
         result = self.store.layout_preference(**self.scope)
         self.assertFalse(result["customized"])
         self.assertEqual(
-            ["worklist", "projection", "overview", "quality"],
-            result["layout"]["sections"],
+            ["outlook", "quality_summary", "overview"],
+            result["layout"]["summary_sections"],
         )
+        self.assertEqual(
+            ["worklist", "outreach", "projection", "notifications"],
+            result["layout"]["planner_sections"],
+        )
+        self.assertEqual(["quality"], result["layout"]["quality_sections"])
         self.assertEqual(["remaining", "overage", "expired"], result["layout"]["hero"])
 
     def test_a_saved_order_round_trips_and_reset_restores_the_default(self):
         self.store.save_layout_preference(
-            layout={"sections": ["quality", "projection", "overview"]},
+            layout={"planner_sections": ["outreach", "worklist"]},
             actor="nick",
             **self.scope,
         )
         stored = self.store.layout_preference(**self.scope)
         self.assertTrue(stored["customized"])
         self.assertEqual(
-            ["quality", "projection", "overview", "worklist"],
-            stored["layout"]["sections"],
+            ["outreach", "worklist", "projection", "notifications"],
+            stored["layout"]["planner_sections"],
         )
         self.store.reset_layout_preference(**self.scope)
         self.assertFalse(self.store.layout_preference(**self.scope)["customized"])
 
-    def test_a_partial_order_is_completed_rather_than_hiding_the_omitted_sections(self):
-        normalized = RemediationStore.normalize_layout({"sections": ["quality"]})
+    def test_legacy_one_page_order_is_split_across_destination_tabs(self):
+        normalized = RemediationStore.normalize_layout({
+            "sections": ["quality", "projection", "overview", "worklist"],
+        })
+        self.assertEqual(["overview", "outlook", "quality_summary"], normalized["summary_sections"])
         self.assertEqual(
-            ["quality", "worklist", "projection", "overview"],
-            normalized["sections"],
+            ["projection", "worklist", "outreach", "notifications"],
+            normalized["planner_sections"],
+        )
+        self.assertEqual(["quality"], normalized["quality_sections"])
+
+    def test_a_partial_order_is_completed_rather_than_hiding_the_omitted_sections(self):
+        normalized = RemediationStore.normalize_layout({"planner_sections": ["projection"]})
+        self.assertEqual(
+            ["projection", "worklist", "outreach", "notifications"],
+            normalized["planner_sections"],
         )
         # Every group is always present and complete, even when the client sent none.
         self.assertEqual(set(RemediationStore.LAYOUT_SLOTS), set(normalized))
 
     def test_unknown_duplicated_and_malformed_slots_are_discarded(self):
         normalized = RemediationStore.normalize_layout({
-            "sections": ["quality", "quality", "bogus", {"nested": True}, 7],
+            "planner_sections": ["outreach", "outreach", "bogus", {"nested": True}, 7],
             "evil": ["payload"],
             "hero": "not-a-list",
         })
         self.assertEqual(
-            ["quality", "worklist", "projection", "overview"],
-            normalized["sections"],
+            ["outreach", "worklist", "projection", "notifications"],
+            normalized["planner_sections"],
         )
         self.assertNotIn("evil", normalized)
         self.assertEqual(["remaining", "overage", "expired"], normalized["hero"])
 
     def test_a_corrupt_stored_row_degrades_to_the_default_instead_of_raising(self):
-        self.store.save_layout_preference(layout={"sections": ["quality"]}, actor="nick", **self.scope)
+        self.store.save_layout_preference(layout={"quality_sections": ["quality"]}, actor="nick", **self.scope)
         connection = sqlite3.connect(str(self.store.path))
         connection.execute("UPDATE layout_preferences SET layout_json='{not json'")
         connection.commit()
@@ -1702,17 +1718,17 @@ class LayoutPreferenceTests(unittest.TestCase):
         result = self.store.layout_preference(**self.scope)
         self.assertFalse(result["customized"])
         self.assertEqual(
-            ["worklist", "projection", "overview", "quality"],
-            result["layout"]["sections"],
+            ["worklist", "outreach", "projection", "notifications"],
+            result["layout"]["planner_sections"],
         )
 
     def test_layouts_are_isolated_per_scope(self):
-        self.store.save_layout_preference(layout={"sections": ["quality"]}, actor="nick", **self.scope)
+        self.store.save_layout_preference(layout={"planner_sections": ["projection"]}, actor="nick", **self.scope)
         other = self.store.layout_preference(scope_id="other", portfolio_id="portfolio")
         self.assertFalse(other["customized"])
         self.assertEqual(
-            ["worklist", "projection", "overview", "quality"],
-            other["layout"]["sections"],
+            ["worklist", "outreach", "projection", "notifications"],
+            other["layout"]["planner_sections"],
         )
 
 

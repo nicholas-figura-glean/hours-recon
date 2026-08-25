@@ -33,6 +33,7 @@ from .notifications import (
     source_note_from_meta,
 )
 from .brokering import compose_ask, default_recipient
+from .outreach import build_outreach
 from .attention import enrich_attention
 from .reconcile import attach_attention, reconcile
 from .planning import build_brief, validate_suggestion
@@ -45,6 +46,7 @@ from .projection import (
     portfolio_scenario_response,
     scenario_response,
 )
+from .quality import summarize_data_quality
 from .remediation_execution import build_execution_workspace
 from .remediation_store import QueueConflict, QueueError, QueueValidationError, RemediationStore
 from .rocketlane import RocketlaneClient
@@ -188,6 +190,7 @@ class ReconciliationService:
             result.get("meta", {}), report_date=business_today(self.settings["timezone"]),
         )
         self._attach_remediation(result)
+        result["data_quality_summary"] = summarize_data_quality(result)
         # Both of these read entry-level quality flags, which _attach_remediation
         # above is what sets. Attaching them earlier reported every account as
         # having zero excluded and zero flagged hours.
@@ -223,6 +226,7 @@ class ReconciliationService:
             "sender": "Your connected Slack identity via Glean Pi",
             "queued": self.brokering_outbox(result),
         }
+        result["outreach"] = self.outreach_summary(result)
         return result
 
     def _downgrade_stale_cached_governance(self, result: Dict[str, Any]) -> None:
@@ -1190,6 +1194,113 @@ class ReconciliationService:
         else:
             raise QueueValidationError(f"Unknown brokering action '{action}'.")
         return {"outbox": item, "queued": self.brokering_outbox()}
+
+    # ---------- Weekly partner/client outreach ----------
+
+    def outreach_outbox(
+        self,
+        result: Optional[Mapping[str, Any]] = None,
+        *,
+        channel: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        if not self.remediation_store:
+            return []
+        source = result if result is not None else self._data
+        try:
+            return self.remediation_store.outreach_outbox(
+                scope_id=self._active_scope_id(source),
+                portfolio_id=self._active_portfolio_id(source),
+                channel=channel,
+                status=status,
+                account_ids=self._owned_account_ids(source),
+            )
+        except QueueValidationError:
+            raise
+        except Exception:
+            return []
+
+    def outreach_summary(self, result: Mapping[str, Any]) -> Dict[str, Any]:
+        summary = build_outreach(result, self.settings.get("client_contacts") or {})
+        queued = self.outreach_outbox(result)
+        by_draft: Dict[str, Dict[str, Any]] = {}
+        for item in queued:
+            prior = by_draft.get(str(item.get("draft_id") or ""))
+            if prior is None or str(item.get("queued_at") or "") > str(prior.get("queued_at") or ""):
+                by_draft[str(item.get("draft_id") or "")] = item
+        for draft in [*(summary.get("slack_drafts") or []), *(summary.get("email_drafts") or [])]:
+            draft["outbox"] = by_draft.get(str(draft.get("draft_id") or ""))
+            if draft["outbox"]:
+                draft["delivery"] = "queued_" + str(draft["outbox"].get("status") or "unknown")
+        summary.update({
+            "available": bool(self.remediation_store),
+            "outbox": queued,
+            "commands": {
+                "slack": "send pending Hours Recon messages",
+                "email": "send pending Hours Recon client emails",
+            },
+            "sender": "Your connected Slack/Gmail identity via Glean Pi",
+        })
+        return summary
+
+    def queue_outreach(self, *, draft_id: str) -> Dict[str, Any]:
+        """Queue one current, server-built draft. The browser cannot supply text."""
+        if not self.remediation_store:
+            raise QueueValidationError("Outreach requires the local remediation database.")
+        report = self.data
+        outreach = report.get("outreach") or {}
+        drafts = [*(outreach.get("slack_drafts") or []), *(outreach.get("email_drafts") or [])]
+        draft = next((item for item in drafts if str(item.get("draft_id")) == str(draft_id)), None)
+        if not draft:
+            raise QueueValidationError("That outreach draft is stale. Refresh and review it again.")
+        if draft.get("queueable") is not True:
+            raise QueueValidationError(str(draft.get("queue_blocked_reason") or "This outreach draft cannot be queued."))
+        result = self.remediation_store.queue_outreach(
+            scope_id=self._active_scope_id(report),
+            portfolio_id=self._active_portfolio_id(report),
+            draft=draft,
+        )
+        result["outreach"] = self.outreach_summary(report)
+        return result
+
+    def outreach_transition(self, *, outbox_id: str, action: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
+        if not self.remediation_store:
+            raise QueueValidationError("Outreach requires the local remediation database.")
+        # Preserve the active report as the authorization boundary before looking
+        # up the row by opaque ID.
+        visible = self.outreach_outbox()
+        if not any(str(item.get("id")) == str(outbox_id) for item in visible):
+            raise QueueValidationError("Unknown outreach outbox item for this portfolio.")
+        store = self.remediation_store
+        common = {
+            "scope_id": self._active_scope_id(),
+            "portfolio_id": self._active_portfolio_id(),
+            "expected_version": int(payload.get("expected_version") or 0),
+        }
+        if action == "claim":
+            item = store.claim_outreach(outbox_id, **common)
+        elif action == "sent":
+            item = store.complete_outreach(
+                outbox_id,
+                provider_message_id=str(payload.get("provider_message_id") or ""),
+                permalink=str(payload.get("permalink") or "") or None,
+                **common,
+            )
+        elif action == "uncertain":
+            item = store.mark_outreach_uncertain(
+                outbox_id, error=str(payload.get("error") or ""), **common,
+            )
+        elif action == "retry":
+            item = store.retry_outreach(
+                outbox_id,
+                confirmed_not_delivered=payload.get("confirmed_not_delivered") is True,
+                **common,
+            )
+        elif action == "cancel":
+            item = store.cancel_outreach(outbox_id, **common)
+        else:
+            raise QueueValidationError(f"Unknown outreach action '{action}'.")
+        return {"outbox": item, "queued": self.outreach_outbox()}
 
     def agenda_view(
         self,

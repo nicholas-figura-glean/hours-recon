@@ -871,6 +871,68 @@ def project_portfolio(
     return result
 
 
+def completion_outlook(portfolio: Mapping[str, Any], as_of: date) -> Dict[str, Any]:
+    """Describe when today's burnable volume would clear at the observed pace.
+
+    This is deliberately a volume-only ETA: expiration can remove hours from the
+    queue before they are delivered, so the status-quo scenario is reported next
+    to the date as ``hours_expiring_before_completion``. Calling the first expiry
+    "completion" would make a loss look like successful delivery.
+    """
+    burnable = _float(portfolio.get("burnable_hours"))
+    observed = _float(portfolio.get("observed_weekly_hours"))
+    required = _float(portfolio.get("required_weekly_hours"))
+    status_quo = next(
+        (item for item in portfolio.get("scenarios") or [] if item.get("id") == "status_quo"),
+        None,
+    )
+    loss = _float(status_quo.get("expiring_unused_hours")) if status_quo else 0.0
+    result: Dict[str, Any] = {
+        "basis": str(portfolio.get("observed_window") or DEFAULT_WINDOW),
+        "burnable_hours": _round(burnable),
+        "observed_weekly_hours": _round(observed),
+        "required_weekly_hours": _round(required) if required else None,
+        "pace_gap_weekly_hours": _round(max(required - observed, 0.0)) if required else None,
+        "pace_ratio": _round(required / observed) if required and observed else None,
+        "weeks_to_clear": None,
+        "expected_completion_date": None,
+        "final_deadline": portfolio.get("final_deadline"),
+        "binding_deadline": portfolio.get("binding_deadline"),
+        "hours_expiring_before_completion": _round(loss),
+        "misses_final_deadline": None,
+        "reason": None,
+    }
+    if burnable <= ZERO_TOLERANCE:
+        result.update({
+            "weeks_to_clear": 0.0,
+            "expected_completion_date": as_of.isoformat(),
+            "misses_final_deadline": False,
+            "reason": "nothing_to_burn",
+        })
+        return result
+    if observed <= ZERO_TOLERANCE:
+        result["reason"] = "no_observed_pace"
+        return result
+
+    weeks = burnable / observed
+    # ``simulate`` applies one daily quantum on the report's as-of date, so N
+    # daily quanta finish N-1 calendar days later.
+    delivery_days = int(
+        (Decimal(str(burnable)) * Decimal("7") / Decimal(str(observed))).to_integral_value(
+            rounding=ROUND_CEILING
+        )
+    )
+    completion = as_of + timedelta(days=max(delivery_days - 1, 0))
+    final_deadline = parse_date(portfolio.get("final_deadline")) if portfolio.get("final_deadline") else None
+    result.update({
+        "weeks_to_clear": _round(weeks),
+        "expected_completion_date": completion.isoformat(),
+        "misses_final_deadline": bool(final_deadline and completion > final_deadline),
+        "reason": "projected",
+    })
+    return result
+
+
 def plural_accounts(count: int) -> str:
     return f"{count} client" if count == 1 else f"{count} clients"
 
@@ -1002,6 +1064,10 @@ def attach_projection(
         None,
     )
     metrics["projection_reallocation_savings_hours"] = portfolio["reallocation"].get("savings_hours")
+    outlook = completion_outlook(portfolio, as_of)
+    metrics["projection_completion_date"] = outlook["expected_completion_date"]
+    metrics["projection_completion_weeks"] = outlook["weeks_to_clear"]
+    metrics["projection_hours_expiring_before_completion"] = outlook["hours_expiring_before_completion"]
 
     report["projection"] = {
         "as_of": as_of.isoformat(),
@@ -1015,6 +1081,7 @@ def attach_projection(
             "status_quo_loss_hours": _round(status_quo_loss),
         },
         "portfolio": portfolio,
+        "completion_outlook": outlook,
         "verdict_counts": counts,
         "accounts_behind": behind,
     }

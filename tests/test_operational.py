@@ -253,10 +253,13 @@ class DashboardMarkupTests(unittest.TestCase):
         self.assertNotIn('class="sheet"', html)
         self.assertNotIn("sheetScrim", html)
 
-    def test_the_daily_loop_leads_with_this_week_and_offers_a_decision_on_every_row(self):
+    def test_the_weekly_planner_offers_a_decision_on_every_row(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        # "What do I do this week" is the question a daily reader arrives with, so
-        # the dated plan sits above the 90-day totals rather than five panels down.
+        # Summary is the default, while the dated operating loop has a dedicated,
+        # addressable Weekly Planner tab.
+        self.assertIn('id="summaryTab"', html)
+        self.assertIn('id="plannerDashboardTab"', html)
+        self.assertIn('data-dashboard-panel="planner"', html)
         self.assertIn('id="worklistSection"', html)
         self.assertIn('data-slot="worklist"', html)
         self.assertIn("function renderWorklist()", html)
@@ -265,8 +268,8 @@ class DashboardMarkupTests(unittest.TestCase):
         # same accounts with different emphasis, and reconciling them was left to
         # the reader; the reference views now sit behind a fold.
         self.assertEqual(
-            ["worklist", "projection", "overview", "quality"],
-            RemediationStore.normalize_layout(None)["sections"],
+            ["worklist", "outreach", "projection", "notifications"],
+            RemediationStore.normalize_layout(None)["planner_sections"],
         )
         for gone in ('id="thisWeekSection"', 'id="attentionSection"', 'data-slot="thisweek"',
                      'data-slot="attention"', 'data-slot="accounts"',
@@ -419,20 +422,20 @@ class DashboardMarkupTests(unittest.TestCase):
     def test_layout_is_reorderable_by_drag_or_keyboard_and_saves_server_side(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         # Every reorderable region is addressable by slot.
-        for slot in ("worklist", "projection", "overview", "quality", "risk", "weekly"):
+        for slot in ("outlook", "quality_summary", "overview", "worklist", "outreach", "projection", "notifications", "quality", "risk", "weekly"):
             self.assertIn(f'data-slot="{slot}"', html)
-        # The dashboard and the store keep two copies of the same slot vocabulary,
-        # and a drifted copy silently drops a section from every saved order. They
-        # must agree exactly.
-        client_sections = re.search(r"sections: \[([^\]]+)\]", html).group(1)
-        self.assertEqual(
-            RemediationStore.normalize_layout(None)["sections"],
-            [chunk.strip().strip("'") for chunk in client_sections.split(",")],
-        )
-        self.assertIn('data-layout-group="sections"', html)
+        # The dashboard and the store keep copies of the same per-tab vocabulary;
+        # a drifted copy silently drops a section from every saved order.
+        for group in ("summary_sections", "planner_sections", "quality_sections"):
+            client = re.search(rf"{group}: \[([^\]]+)\]", html).group(1)
+            self.assertEqual(
+                RemediationStore.normalize_layout(None)[group],
+                [chunk.strip().strip("'") for chunk in client.split(",")],
+            )
+            self.assertIn(f'data-layout-group="{group}"', html)
         self.assertIn('data-layout-group="overview_panels"', html)
         # Sections move by CSS order, never by reparenting nodes the renderer patches.
-        self.assertIn("node.style.order = String(group === 'sections' ? index + 10 : index)", html)
+        self.assertIn("node.style.order = String(group.endsWith('_sections') ? index + 10 : index)", html)
         self.assertIn(".shell { max-width: 1360px", html)
         self.assertIn("flex-direction: column", html)
         # Arrange is an explicit mode, so nothing can be dragged by accident.
@@ -502,8 +505,24 @@ class DashboardMarkupTests(unittest.TestCase):
         self.assertIn("must be a loopback HTTP URL", script)
         self.assertIn("glean_Slack_MCP_slack_search_users", skill)
         self.assertIn("glean_Slack_MCP_slack_send_message", skill)
-        self.assertIn("Process items **sequentially**, never in parallel", skill)
+        self.assertIn("Process all items **sequentially**, never in parallel", skill)
+        self.assertIn("hours_recon_outreach_outbox.py list --channel slack", skill)
         self.assertIn("do **not** retry", skill)
+
+    def test_client_email_outreach_cli_and_skill_keep_external_send_explicit(self):
+        script = (ROOT / "scripts" / "hours_recon_outreach_outbox.py").read_text(encoding="utf-8")
+        skill = (ROOT / ".glean" / "skills" / "hours-recon-client-email-send" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('list_parser.add_argument("--channel", choices=["slack", "email"])', script)
+        self.assertIn('subparsers.add_parser("claim"', script)
+        self.assertIn('subparsers.add_parser("sent"', script)
+        self.assertIn('subparsers.add_parser("uncertain"', script)
+        self.assertIn('subparsers.add_parser("retry"', script)
+        self.assertIn("must be a loopback HTTP URL", script)
+        self.assertIn("send pending Hours Recon client emails", skill)
+        self.assertIn("state how many emails will be sent and list every recipient", skill)
+        self.assertIn("Verify the sender once with `GMAIL_GET_PROFILE`", skill)
+        self.assertIn("Never add, remove, or substitute recipients", skill)
+        self.assertIn("do not retry", skill)
 
 
 class CacheSafetyTests(unittest.TestCase):

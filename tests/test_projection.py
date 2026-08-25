@@ -464,6 +464,24 @@ class PortfolioPlanTests(unittest.TestCase):
                     parts = row["delivered_hours"] + row["expiring_unused_hours"] + row["unburned_hours"]
                     self.assertAlmostEqual(row["starting_hours"], parts, places=2)
 
+    def test_completion_outlook_is_volume_eta_and_keeps_expiry_loss_visible(self):
+        report = attach_projection(self._two_clients())
+        outlook = report["projection"]["completion_outlook"]
+        status_quo = _scenario(report["projection"]["portfolio"], "status_quo")
+        self.assertEqual("2026-11-25", outlook["expected_completion_date"])
+        self.assertEqual(15.0, outlook["weeks_to_clear"])
+        self.assertEqual(status_quo["expiring_unused_hours"], outlook["hours_expiring_before_completion"])
+        self.assertFalse(outlook["misses_final_deadline"])
+
+    def test_completion_outlook_does_not_invent_an_eta_without_observed_pace(self):
+        report = attach_projection(_report([
+            _account([_package(sold=10.0)], [], account_id="001A", name="Silent Co"),
+        ]))
+        outlook = report["projection"]["completion_outlook"]
+        self.assertEqual("no_observed_pace", outlook["reason"])
+        self.assertIsNone(outlook["expected_completion_date"])
+        self.assertIsNone(outlook["weeks_to_clear"])
+
     def test_portfolio_metrics_sit_beside_the_per_account_totals(self):
         report = attach_projection(self._two_clients())
         metrics = report["metrics"]
@@ -476,6 +494,10 @@ class PortfolioPlanTests(unittest.TestCase):
         self.assertEqual(
             report["projection"]["portfolio"]["independent_required_weekly_hours"],
             metrics["projection_required_weekly_hours"],
+        )
+        self.assertEqual(
+            report["projection"]["completion_outlook"]["expected_completion_date"],
+            metrics["projection_completion_date"],
         )
 
     def test_an_empty_portfolio_degrades_to_nothing_to_burn(self):

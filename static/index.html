@@ -87,6 +87,14 @@
 
     /* Header */
     .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--artifact-space-5); margin-bottom: var(--artifact-space-4); }
+    .dashboard-tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; margin: 0 0 var(--artifact-space-5); padding: 0 2px; border-bottom: 1px solid var(--artifact-border); scrollbar-width: thin; }
+    .dashboard-tab { position: relative; flex: none; min-height: 44px; padding: 9px 14px 11px; border: 0; background: transparent; color: var(--artifact-muted); font-weight: 680; }
+    .dashboard-tab:hover { color: var(--artifact-text); background: var(--artifact-surface-subtle); }
+    .dashboard-tab[aria-selected="true"] { color: var(--artifact-accent); }
+    .dashboard-tab[aria-selected="true"]::after { content: ""; position: absolute; right: 8px; bottom: -1px; left: 8px; height: 3px; border-radius: 3px 3px 0 0; background: var(--artifact-accent); }
+    .dashboard-panel { display: flex; flex-direction: column; min-width: 0; }
+    .dashboard-panel-heading { margin-bottom: var(--artifact-space-4); }
+    .dashboard-panel-heading p { margin-top: 3px; color: var(--artifact-muted); }
     .eyebrow { color: var(--artifact-accent); font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
     .subtitle { color: var(--artifact-muted); }
     .actions { display: flex; align-items: center; gap: var(--artifact-space-3); flex-wrap: wrap; justify-content: flex-end; }
@@ -137,6 +145,15 @@
     .delta.up-good, .delta.down-good { color: var(--artifact-healthy); }
     .delta.flat { color: var(--artifact-faint); }
     .hero-drift { display: block; margin-top: 4px; }
+    .summary-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--artifact-border-soft); border-radius: 8px; background: var(--artifact-border-soft); }
+    .summary-card { min-width: 0; padding: 15px; background: var(--artifact-surface); }
+    .summary-card span { display: block; color: var(--artifact-muted); font-size: 12px; }
+    .summary-card strong { display: block; margin-top: 3px; font-size: 22px; line-height: 1.15; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+    .summary-card small { display: block; margin-top: 4px; color: var(--artifact-faint); font-size: 11px; }
+    .summary-card.danger strong { color: var(--artifact-danger); }
+    .summary-card.warning strong { color: var(--artifact-warning); }
+    .scorecard-head { display: flex; align-items: center; justify-content: space-between; gap: var(--artifact-space-4); margin-bottom: var(--artifact-space-3); }
+    .scorecard-head p { color: var(--artifact-muted); font-size: 12px; }
 
     /* Sections */
     .section { margin-bottom: var(--artifact-space-5); }
@@ -222,6 +239,18 @@
     .ask-queue { display: flex; flex-direction: column; gap: 8px; }
     .ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px var(--artifact-space-3); border: 1px solid var(--artifact-border-soft); border-radius: var(--artifact-radius); }
     .ask-row.needs_review { border-color: color-mix(in srgb, var(--artifact-warning) 40%, var(--artifact-border)); background: var(--artifact-warning-soft); }
+    .outreach-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--artifact-space-4); }
+    .outreach-list { display: grid; gap: 9px; }
+    .outreach-card { border: 1px solid var(--artifact-border-soft); border-radius: 8px; overflow: hidden; background: var(--artifact-surface); }
+    .outreach-card > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 13px; }
+    .outreach-card > summary::-webkit-details-marker { display: none; }
+    .outreach-card > summary:hover { background: var(--artifact-surface-subtle); }
+    .outreach-card-title { display: grid; gap: 2px; min-width: 0; }
+    .outreach-card-title span { color: var(--artifact-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .outreach-card-body { display: grid; gap: 10px; padding: 12px 13px; border-top: 1px solid var(--artifact-border-soft); }
+    .outreach-message { max-height: 300px; overflow: auto; margin: 0; padding: 11px; border-radius: 7px; background: var(--artifact-surface-subtle); color: var(--artifact-text); font: 12px/1.5 var(--artifact-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .outreach-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .outreach-actions .source-note { flex: 1; min-width: 180px; }
     .ask-row-meta { display: block; color: var(--artifact-muted); font-size: 12px; }
 
     /* Burn-down planner */
@@ -740,16 +769,20 @@
     @media (max-width: 1100px) {
       .hero { grid-template-columns: 1fr; }
       .overview-grid { grid-template-columns: 1fr; }
+      .summary-card-grid { grid-template-columns: 1fr 1fr; }
       .controls { grid-template-columns: 1fr 1fr; }
       .projection-controls { grid-template-columns: 1fr 1fr; }
       .projection-visual { grid-template-columns: 1fr; }
       .plan-grid { grid-template-columns: 1fr; }
+      .outreach-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 680px) {
       .shell { padding: var(--artifact-space-4); }
       .topbar { flex-direction: column; }
       .actions { justify-content: flex-start; }
+      .dashboard-tabs { margin-right: calc(-1 * var(--artifact-space-4)); margin-left: calc(-1 * var(--artifact-space-4)); padding-left: var(--artifact-space-4); }
       .hero-stats { grid-template-columns: 1fr; }
+      .summary-card-grid { grid-template-columns: 1fr; }
       .controls { grid-template-columns: 1fr; }
       .projection-controls, .projection-summary { grid-template-columns: 1fr; }
       .projection-chart { min-height: 190px; }
@@ -815,6 +848,13 @@
     <div class="banner danger" id="error" role="alert"></div>
     <p class="sr-only" id="liveStatus" role="status"></p>
 
+    <nav class="dashboard-tabs" role="tablist" aria-label="Hours Recon views">
+      <button class="dashboard-tab" id="summaryTab" role="tab" type="button" aria-selected="true" aria-controls="summaryPanel" data-action="dashboard-tab" data-dashboard-tab="summary">Summary</button>
+      <button class="dashboard-tab" id="qualityTab" role="tab" type="button" aria-selected="false" aria-controls="qualityPanel" data-action="dashboard-tab" data-dashboard-tab="quality" tabindex="-1">Data Quality</button>
+      <button class="dashboard-tab" id="plannerDashboardTab" role="tab" type="button" aria-selected="false" aria-controls="plannerPanel" data-action="dashboard-tab" data-dashboard-tab="planner" tabindex="-1">Weekly Planner</button>
+    </nav>
+
+    <div class="dashboard-panel" id="summaryPanel" role="tabpanel" aria-labelledby="summaryTab" data-dashboard-panel="summary">
     <section class="hero" aria-labelledby="heroLabel">
       <div class="hero-main">
         <p class="hero-label" id="heroLabel">At risk in the next 90 days</p>
@@ -825,13 +865,52 @@
     </section>
     <p class="hero-footnote" id="heroFootnote"></p>
 
+    <section class="section panel" id="outlookSummary" data-slot="outlook" data-layout-group="summary_sections" aria-labelledby="outlookSummaryTitle">
+      <div class="panel-head">
+        <div><h2 id="outlookSummaryTitle">Portfolio outlook</h2><p class="source-note" id="outlookSummaryNote">Observed pace compared with the pace required to land every hour.</p></div>
+        <button class="button tiny secondary" type="button" data-action="dashboard-tab" data-dashboard-tab="planner">Open planner</button>
+      </div>
+      <div class="panel-body"><div class="summary-card-grid" id="outlookSummaryCards"></div></div>
+    </section>
+
+    <section class="section panel" id="qualitySummarySection" data-slot="quality_summary" data-layout-group="summary_sections" aria-labelledby="qualitySummaryTitle">
+      <div class="panel-body">
+        <div class="scorecard-head">
+          <div><h2 id="qualitySummaryTitle">Data quality</h2><p id="qualityScorecardNote">Whether the portfolio numbers are current and supported by governed evidence.</p></div>
+          <button class="button tiny secondary" type="button" data-action="dashboard-tab" data-dashboard-tab="quality">Open Data Quality</button>
+        </div>
+        <div class="summary-card-grid" id="qualitySummaryCards"></div>
+      </div>
+    </section>
+
+    <section class="overview-grid" data-slot="overview" data-layout-group="summary_sections">
+      <article class="panel" data-slot="risk" data-layout-group="overview_panels">
+        <div class="panel-head">
+          <div><h2>Where the remaining hours sit</h2><p class="source-note">Unused hours grouped by how soon they expire. “At risk” is everything inside 90 days.</p></div>
+          <span class="source-note" id="asOf"></span>
+        </div>
+        <div class="panel-body"><div class="risk-bars" id="riskBars"></div></div>
+      </article>
+      <article class="panel" data-slot="weekly" data-layout-group="overview_panels">
+        <div class="panel-head"><div><h2>Week to date</h2><p class="source-note" id="weeklyRange">Monday to today</p></div></div>
+        <div class="panel-body"><div class="weekly-grid" id="weeklyStats"></div><p class="source-note" id="weeklyNote" hidden></p></div>
+      </article>
+    </section>
+    </div>
+
+    <div class="dashboard-panel" id="plannerPanel" role="tabpanel" aria-labelledby="plannerDashboardTab" data-dashboard-panel="planner" hidden>
+    <header class="dashboard-panel-heading">
+      <h2>Weekly Planner</h2>
+      <p>Everything to complete this week to keep client hours on track.</p>
+    </header>
+
     <!-- One worklist, not three views of the same eight rows. "This week",
          "Needs attention", and "All clients" each re-rendered the same accounts
          with a different emphasis, so the reader had to reconcile them by hand.
          This section is the whole daily loop: one row per client, urgent first,
          each carrying the pace that clears its cliff and the decision that
          resolves it. Reference views live behind the fold at the bottom. -->
-    <section class="section" id="worklistSection" data-slot="worklist" data-layout-group="sections">
+    <section class="section" id="worklistSection" data-slot="worklist" data-layout-group="planner_sections">
       <div class="section-title">
         <div><h2>This week</h2><p id="worklistSubtitle">Who to book, and the weekly pace that clears each cliff</p></div>
         <p class="source-note" id="worklistMeta"></p>
@@ -889,7 +968,24 @@
       </details>
     </section>
 
-    <section class="section" id="projectionSection" data-slot="projection" data-layout-group="sections">
+    <section class="section" id="outreachSection" data-slot="outreach" data-layout-group="planner_sections">
+      <div class="section-title">
+        <div><h2>Weekly outreach</h2><p>Review and queue partner Slack digests or client follow-up emails. Queueing does not send.</p></div>
+        <p class="source-note" id="outreachMeta"></p>
+      </div>
+      <div class="outreach-grid">
+        <article class="panel">
+          <div class="panel-head"><div><h2>Slack AE / AISM</h2><p class="source-note">One digest per person across all of their outstanding accounts</p></div><span class="pill" id="outreachSlackCount">0</span></div>
+          <div class="panel-body"><div class="outreach-list" id="outreachSlackDrafts"></div><div class="empty" id="outreachSlackEmpty" hidden><strong>No partner follow-up needed.</strong>No owned account is behind, at risk, or carrying an open source item.</div></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><h2>Client emails</h2><p class="source-note">Sync requests from reconciled facts; outstanding follow-ups from client_contacts.json only</p></div><span class="pill" id="outreachEmailCount">0</span></div>
+          <div class="panel-body"><div class="outreach-list" id="outreachEmailDrafts"></div><div class="empty" id="outreachEmailEmpty" hidden><strong>No client email needed.</strong>No current account meets the outreach rules.</div></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="projectionSection" data-slot="projection" data-layout-group="planner_sections">
       <div class="section-title">
         <div><h2>Burn-down planner</h2><p>Plan the whole portfolio against one shared week, then drill into a single client</p></div>
         <div class="projection-modes" role="group" aria-label="Planner scope">
@@ -1017,21 +1113,29 @@
       </details>
     </section>
 
-    <section class="overview-grid" data-slot="overview" data-layout-group="sections">
-      <article class="panel" data-slot="risk" data-layout-group="overview_panels">
-        <div class="panel-head">
-          <div><h2>Where the remaining hours sit</h2><p class="source-note">Unused hours grouped by how soon they expire. “At risk” is everything inside 90 days.</p></div>
-          <span class="source-note" id="asOf"></span>
+    <details class="disclosure section" id="hoursNotifications" data-slot="notifications" data-layout-group="planner_sections">
+      <summary>
+        <div class="disclosure-title">
+          <strong>Hours notifications</strong>
+          <span id="notificationsSummary">Weekly threshold digests</span>
         </div>
-        <div class="panel-body"><div class="risk-bars" id="riskBars"></div></div>
-      </article>
-      <article class="panel" data-slot="weekly" data-layout-group="overview_panels">
-        <div class="panel-head"><div><h2>Week to date</h2><p class="source-note" id="weeklyRange">Monday to today</p></div></div>
-        <div class="panel-body"><div class="weekly-grid" id="weeklyStats"></div><p class="source-note" id="weeklyNote" hidden></p></div>
-      </article>
-    </section>
+        <span class="pill" id="notificationsCount">Off</span>
+      </summary>
+      <div class="disclosure-body">
+        <p class="source-note" id="notificationsDelivery"></p>
+        <div class="exception-list" id="notificationsPending"></div>
+        <div class="slack-queue" id="notificationsOutbox"></div>
+        <div class="empty" id="notificationsEmpty" hidden></div>
+      </div>
+    </details>
+    </div>
 
-    <details class="disclosure section" id="dataQuality" data-slot="quality" data-layout-group="sections">
+    <div class="dashboard-panel" id="qualityPanel" role="tabpanel" aria-labelledby="qualityTab" data-dashboard-panel="quality" hidden>
+    <header class="dashboard-panel-heading">
+      <h2>Data Quality</h2>
+      <p>Actions that make Salesforce and Rocketlane reliable golden sources.</p>
+    </header>
+    <details class="disclosure section" id="dataQuality" data-slot="quality" data-layout-group="quality_sections" open>
       <summary>
         <div class="disclosure-title">
           <strong>Data quality</strong>
@@ -1060,21 +1164,7 @@
       </div>
     </details>
 
-    <details class="disclosure section" id="hoursNotifications" data-slot="notifications" data-layout-group="sections">
-      <summary>
-        <div class="disclosure-title">
-          <strong>Hours notifications</strong>
-          <span id="notificationsSummary">Weekly threshold digests</span>
-        </div>
-        <span class="pill" id="notificationsCount">Off</span>
-      </summary>
-      <div class="disclosure-body">
-        <p class="source-note" id="notificationsDelivery"></p>
-        <div class="exception-list" id="notificationsPending"></div>
-        <div class="slack-queue" id="notificationsOutbox"></div>
-        <div class="empty" id="notificationsEmpty" hidden></div>
-      </div>
-    </details>
+    </div>
 
     <footer class="footer">
       <p id="footerRefreshed"></p>
@@ -1117,8 +1207,10 @@
   </dialog>
 
   <script>
+    const DASHBOARD_TABS = ['summary', 'quality', 'planner'];
     const state = {
       data: null,
+      activeTab: 'summary',
       selectedId: null,
       execution: null,
       remediationTab: 'planner',
@@ -1149,6 +1241,7 @@
         stored = null; // A corrupt preference must never block the dashboard.
       }
       if (!stored || typeof stored !== 'object') return;
+      if (DASHBOARD_TABS.includes(stored.activeTab)) state.activeTab = stored.activeTab;
       const projection = stored.projection || {};
       const agenda = stored.agenda || {};
       const filters = stored.filters || {};
@@ -1171,6 +1264,7 @@
     function savePreferences() {
       try {
         localStorage.setItem(PREF_KEY, JSON.stringify({
+          activeTab: state.activeTab,
           projection: {
             mode: state.projection.mode, window: state.projection.window,
             weeklyHours: state.projection.weeklyHours, targetDate: state.projection.targetDate,
@@ -1435,6 +1529,8 @@
       const queue = data.remediation_queue || {};
       const asks = (data.brokering?.queued || []).filter(item => item.status === 'pending');
       const slack = (queue.slack_outbox || []).filter(item => item.status === 'pending');
+      const outreachSlack = (data.outreach?.outbox || []).filter(item => item.channel === 'slack' && item.status === 'pending');
+      const outreachEmail = (data.outreach?.outbox || []).filter(item => item.channel === 'email' && item.status === 'pending');
       const source = (queue.source_outbox || []).filter(item => item.status === 'pending');
       const digests = (data.notifications?.outbox || []).filter(item => item.status === 'pending');
       const commands = [
@@ -1442,7 +1538,8 @@
         { key: 'plan', label: 'Plan my hours', command: 'plan my remaining hours' },
       ];
       if (asks.length) commands.push({ key: 'asks', label: 'Send asks', command: 'send pending Hours Recon asks', count: asks.length, urgent: true });
-      if (slack.length) commands.push({ key: 'slack', label: 'Send fix messages', command: 'send pending Hours Recon messages', count: slack.length, urgent: true });
+      if (slack.length || outreachSlack.length) commands.push({ key: 'slack', label: 'Send Slack messages', command: 'send pending Hours Recon messages', count: slack.length + outreachSlack.length, urgent: true });
+      if (outreachEmail.length) commands.push({ key: 'client-email', label: 'Send client emails', command: 'send pending Hours Recon client emails', count: outreachEmail.length, urgent: true });
       if (source.length) commands.push({ key: 'source', label: 'Execute source writes', command: 'execute pending Hours Recon source actions', count: source.length, urgent: true });
       if (digests.length) commands.push({ key: 'digests', label: 'Send digests', command: 'send pending Hours Recon digests', count: digests.length, urgent: true });
       return commands;
@@ -1489,7 +1586,10 @@
       renderSourceControls(meta, freshness);
       renderFreshnessBanner(freshness);
       renderHero(metrics, freshness);
+      renderOutlookSummary();
+      renderDataQualityScorecard();
       renderWorklist();
+      renderOutreach();
       renderProjection();
       renderCatalog();
       renderDelivery();
@@ -1602,6 +1702,91 @@
       else if (state.data.trend.compared_to?.as_of) footnotes.push(`Compared with ${fmtDate(state.data.trend.compared_to.as_of)}`);
       if (freshness.state === 'demo') footnotes.push('Sample data');
       $('#heroFootnote').innerHTML = footnotes.map(item => `<span>${escapeHtml(item)}</span>`).join('');
+    }
+
+    function renderOutlookSummary() {
+      const projection = state.data.projection || {};
+      const portfolio = projection.portfolio || {};
+      const outlook = projection.completion_outlook || {};
+      const counts = projection.verdict_counts || {};
+      const accountCount = Number(portfolio.account_count || 0);
+      const onPace = Number(counts.on_pace || 0) + Number(counts.nothing_to_burn || 0);
+      const observed = outlook.observed_weekly_hours ?? portfolio.observed_weekly_hours;
+      const required = outlook.required_weekly_hours ?? portfolio.required_weekly_hours;
+      const behind = observed !== null && observed !== undefined && required !== null && required !== undefined
+        && Number(observed) + 0.01 < Number(required);
+      const expected = outlook.expected_completion_date ? fmtDate(outlook.expected_completion_date) : 'No pace yet';
+      const loss = Number(outlook.hours_expiring_before_completion || 0);
+      const onPacePct = accountCount ? Math.round((onPace / accountCount) * 100) : 100;
+      const cards = [
+        {
+          label: 'Current burn rate',
+          value: observed === null || observed === undefined ? '—' : `${fmtRate(observed)}h / week`,
+          note: `Trailing ${escapeHtml(outlook.basis || projection.observed_window || '8w')} observed pace`,
+          className: behind ? 'warning' : '',
+        },
+        {
+          label: 'Rate needed',
+          value: required === null || required === undefined ? '—' : `${fmtRate(required)}h / week`,
+          note: behind ? `${fmtRate(Number(required) - Number(observed || 0))}h/week above current pace` : 'Current pace clears every deadline',
+          className: behind ? 'danger' : '',
+        },
+        {
+          label: 'Expected completion',
+          value: expected,
+          note: outlook.reason === 'no_observed_pace' ? 'Delivery signal is required for an ETA'
+            : loss > 0 ? `${fmt(loss)}h expire before this volume-only ETA`
+            : outlook.weeks_to_clear !== null && outlook.weeks_to_clear !== undefined ? `${fmt(outlook.weeks_to_clear)} weeks at current pace` : 'Nothing left to burn',
+          className: outlook.misses_final_deadline ? 'danger' : '',
+        },
+        {
+          label: 'Accounts on pace',
+          value: `${fmt(onPacePct)}%`,
+          note: `${fmt(onPace)} of ${fmt(accountCount)} accounts with burnable hours`,
+          className: onPacePct < 100 ? 'warning' : '',
+        },
+      ];
+      $('#outlookSummaryCards').innerHTML = cards.map(card => `<div class="summary-card ${card.className}"><span>${escapeHtml(card.label)}</span><strong>${escapeHtml(card.value)}</strong><small>${card.note}</small></div>`).join('');
+      $('#outlookSummaryNote').textContent = portfolio.headline || 'Observed pace compared with the pace required to land every hour.';
+    }
+
+    function renderDataQualityScorecard() {
+      const quality = state.data.data_quality_summary || {};
+      const trusted = quality.trusted_remaining_pct;
+      const freshness = state.data.meta?.freshness || {};
+      const freshnessLabel = freshness.is_current ? 'Current'
+        : freshness.days_behind !== null && freshness.days_behind !== undefined ? `${fmt(freshness.days_behind)}d behind`
+        : 'Needs refresh';
+      const cards = [
+        {
+          label: 'Trusted remaining hours',
+          value: trusted === null || trusted === undefined ? '—' : `${fmt(trusted)}%`,
+          note: `${fmt(quality.governed_remaining_hours)}h governed · ${fmt(quality.provisional_remaining_hours)}h provisional`,
+          className: Number(quality.provisional_remaining_hours || 0) > 0 ? 'warning' : '',
+        },
+        {
+          label: 'Open source fixes',
+          value: fmt(quality.open_workstream_count),
+          note: `${plural(quality.affected_account_count || 0, 'account')} affected`,
+          className: Number(quality.open_workstream_count || 0) ? 'warning' : '',
+        },
+        {
+          label: 'Due this week',
+          value: fmt(quality.due_this_week_count),
+          note: `${fmt(quality.priority_counts?.P0 || 0)} P0 · ${fmt(quality.pending_source_action_count || 0)} queued source changes`,
+          className: Number(quality.due_this_week_count || 0) ? 'danger' : '',
+        },
+        {
+          label: 'Source freshness',
+          value: freshnessLabel,
+          note: freshness.detail || `Through ${fmtDate(freshness.through_date || state.data.meta?.as_of)}`,
+          className: freshness.is_current ? '' : 'warning',
+        },
+      ];
+      $('#qualitySummaryCards').innerHTML = cards.map(card => `<div class="summary-card ${card.className}"><span>${escapeHtml(card.label)}</span><strong>${escapeHtml(card.value)}</strong><small>${escapeHtml(card.note)}</small></div>`).join('');
+      $('#qualityScorecardNote').textContent = quality.available === false
+        ? 'Remediation checks are unavailable; reconciled hours still render above.'
+        : 'Whether the portfolio numbers are current and supported by governed evidence.';
     }
 
     /* ---------- Worklist ---------- */
@@ -1779,6 +1964,95 @@
         lost > 0 ? `${fmt(lost)}h expire unused this week at the planned rate.` : '',
         'Capacity only — nothing here is booked and no calendar was consulted.',
       ].filter(Boolean).join(' ');
+    }
+
+    /* ---------- Weekly outreach ---------- */
+    function outreachStatus(outbox) {
+      if (!outbox) return { label: 'Draft', className: '' };
+      const labels = { pending: 'Queued', sending: 'Sending', needs_review: 'Needs review', sent: 'Sent', cancelled: 'Cancelled' };
+      return { label: labels[outbox.status] || titleCase(outbox.status), className: outbox.status || '' };
+    }
+
+    function renderOutreachCard(draft) {
+      const outbox = draft.outbox;
+      const status = outreachStatus(outbox);
+      const isEmail = draft.channel === 'email';
+      const recipient = (draft.recipients || []).join(', ') || 'Recipient needed';
+      const title = isEmail ? draft.subject : `${draft.recipient_name || draft.recipient} · ${(draft.roles || []).join(' / ')}`;
+      const accounts = plural((draft.account_ids || []).length, 'account');
+      let action = '';
+      let note = draft.queue_blocked_reason || '';
+      if (outbox?.status === 'pending') {
+        action = `<button class="button tiny secondary" type="button" data-action="outreach-cancel" data-outbox-id="${escapeHtml(outbox.id)}" data-outbox-version="${Number(outbox.version)}">Remove from queue</button>`;
+        note = `Queued, not sent. Say “${escapeHtml(state.data.outreach?.commands?.[draft.channel] || '')}” to Glean Pi.`;
+      } else if (outbox?.status === 'needs_review') {
+        note = outbox.error || 'Delivery is uncertain. Reconcile the provider before retrying.';
+      } else if (outbox?.status === 'sending') {
+        note = 'Glean Pi claimed this message immediately before delivery.';
+      } else if (outbox?.status === 'sent') {
+        note = outbox.sent_at ? `Sent ${new Date(outbox.sent_at).toLocaleString()}.` : 'Sent.';
+      } else {
+        action = `<button class="button tiny ${isEmail ? '' : 'secondary'}" type="button" data-action="outreach-queue" data-draft-id="${escapeHtml(draft.draft_id)}" ${draft.queueable ? '' : 'disabled'}>Queue ${isEmail ? 'email' : 'Slack digest'}</button>`;
+      }
+      return `<details class="outreach-card">
+        <summary><span class="outreach-card-title"><strong>${escapeHtml(title || titleCase(draft.kind))}</strong><span>${escapeHtml(isEmail ? `To: ${recipient}` : `${accounts} · ${recipient}`)}</span></span><span class="pill ${escapeHtml(status.className)}">${escapeHtml(status.label)}</span></summary>
+        <div class="outreach-card-body"><pre class="outreach-message">${escapeHtml(draft.body)}</pre><div class="outreach-actions">${action}<span class="source-note">${escapeHtml(note)}</span></div></div>
+      </details>`;
+    }
+
+    function renderOutreach() {
+      const outreach = state.data.outreach || {};
+      const slack = outreach.slack_drafts || [];
+      const email = outreach.email_drafts || [];
+      $('#outreachSlackCount').textContent = plural(slack.length, 'draft');
+      $('#outreachEmailCount').textContent = plural(email.length, 'draft');
+      $('#outreachSlackDrafts').innerHTML = slack.map(renderOutreachCard).join('');
+      $('#outreachEmailDrafts').innerHTML = email.map(renderOutreachCard).join('');
+      $('#outreachSlackEmpty').hidden = slack.length > 0;
+      $('#outreachEmailEmpty').hidden = email.length > 0;
+      const missing = Number(outreach.counts?.missing_contact || 0);
+      $('#outreachMeta').textContent = `${plural(slack.length, 'Slack digest')} · ${plural(email.length, 'client email')}${missing ? ` · ${plural(missing, 'draft')} need contacts` : ''}`;
+    }
+
+    async function queueOutreach(button) {
+      button.disabled = true;
+      const original = button.textContent;
+      button.textContent = 'Queueing…';
+      try {
+        const response = await fetch('/api/outreach/queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '' },
+          body: JSON.stringify({ draft_id: button.dataset.draftId }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not queue outreach (${response.status})`);
+        state.data.outreach = result.outreach;
+        renderOutreach();
+        renderCommandStrip();
+        announce('Outreach queued, not sent.');
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = original;
+        setError(error.message);
+      }
+    }
+
+    async function cancelOutreach(button) {
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/outreach/outbox/${encodeURIComponent(button.dataset.outboxId)}/cancel`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Hours-Recon-Action-Token': state.data.remediation_queue?.action_token || '' },
+          body: JSON.stringify({ expected_version: Number(button.dataset.outboxVersion) }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Could not remove outreach (${response.status})`);
+        await loadData();
+        announce('Outreach removed from the queue.');
+      } catch (error) {
+        button.disabled = false;
+        setError(error.message);
+      }
     }
 
     /* ---------- Burn-down planner ---------- */
@@ -2634,16 +2908,32 @@
     }
 
     /* ---------- Addressable state ----------
-       The open account, its tab, and the planner scope lived only in memory, so a
-       view could not be bookmarked, shared with the AE who owns the account, or
-       recovered after a reload. They are now in the URL fragment, which keeps the
-       server stateless and the page a single local document. */
+       The dashboard tab, open account, its detail tab, and planner scope live in
+       the URL fragment so a view can be bookmarked without server-side sessions. */
+    function selectDashboardTab(name, focus = false) {
+      const next = DASHBOARD_TABS.includes(name) ? name : 'summary';
+      state.activeTab = next;
+      for (const button of document.querySelectorAll('[data-dashboard-tab]')) {
+        const selected = button.dataset.dashboardTab === next;
+        button.setAttribute('aria-selected', String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        if (selected && focus) button.focus();
+      }
+      for (const panel of document.querySelectorAll('[data-dashboard-panel]')) {
+        panel.hidden = panel.dataset.dashboardPanel !== next;
+      }
+      if (state.arranging) toggleArrangeMode(false);
+      savePreferences();
+      syncRoute();
+    }
+
     function syncRoute() {
       if (state.routing) return;
       const parts = new URLSearchParams();
+      if (state.activeTab !== 'summary') parts.set('tab', state.activeTab);
       if (state.selectedId) {
         parts.set('account', state.selectedId);
-        if (state.detailTab !== DETAIL_TABS[0]) parts.set('tab', state.detailTab);
+        if (state.detailTab !== DETAIL_TABS[0]) parts.set('detail', state.detailTab);
       }
       if (state.projection.mode === 'client' && state.projection.accountId) {
         parts.set('plan', state.projection.accountId);
@@ -2659,10 +2949,12 @@
       const parts = new URLSearchParams(window.location.hash.slice(1));
       const accountId = parts.get('account');
       const tab = parts.get('tab');
+      const detail = parts.get('detail') || (tab && DETAIL_TABS.includes(tab) ? tab : null);
       const plan = parts.get('plan');
       state.routing = true;
       try {
-        if (tab && DETAIL_TABS.includes(tab)) state.detailTab = tab;
+        selectDashboardTab(DASHBOARD_TABS.includes(tab) ? tab : state.activeTab);
+        if (detail && DETAIL_TABS.includes(detail)) state.detailTab = detail;
         if (plan && (state.data?.accounts || []).some(item => item.id === plan)) {
           state.projection.mode = 'client';
           state.projection.accountId = plan;
@@ -3977,13 +4269,16 @@
     // account table and workstream list are patched in place on every refresh, and
     // reparenting them mid-render would drop event bindings and scroll position.
     const LAYOUT_GROUPS = {
-      sections: ['worklist', 'projection', 'overview', 'quality'],
+      summary_sections: ['outlook', 'quality_summary', 'overview'],
+      planner_sections: ['worklist', 'outreach', 'projection', 'notifications'],
+      quality_sections: ['quality'],
       hero: ['remaining', 'overage', 'expired'],
       overview_panels: ['risk', 'weekly'],
     };
     const SLOT_LABELS = {
-      worklist: 'This week', projection: 'Burn-down planner', overview: 'Overview panels',
-      quality: 'Data quality', remaining: 'Hours remaining', overage: 'Over budget',
+      outlook: 'Portfolio outlook', quality_summary: 'Data quality summary', overview: 'Overview panels',
+      worklist: 'This week', outreach: 'Weekly outreach', projection: 'Burn-down planner', quality: 'Data quality',
+      notifications: 'Hours notifications', remaining: 'Hours remaining', overage: 'Over budget',
       expired: 'Expired unused', risk: 'Where the remaining hours sit', weekly: 'Week to date',
     };
 
@@ -4021,8 +4316,8 @@
         if (group === 'hero') continue; // The hero renderer orders its own children.
         order.forEach((slot, index) => {
           const node = document.querySelector(`[data-layout-group="${group}"][data-slot="${slot}"]`);
-          // Sections start at 10 so the topbar, hero, and banners keep their natural place.
-          if (node) node.style.order = String(group === 'sections' ? index + 10 : index);
+          // Page-level sections start at 10; tiles inside a panel start at zero.
+          if (node) node.style.order = String(group.endsWith('_sections') ? index + 10 : index);
         });
       }
       ensureDragHandles();
@@ -4177,6 +4472,7 @@
 
     const actionHandlers = {
       refresh: () => refreshData(),
+      'dashboard-tab': button => selectDashboardTab(button.dataset.dashboardTab),
       'select-account': button => selectAccount(button.dataset.accountId),
       'close-detail': () => closeDetail(),
       'copy-value': button => copyIdentifier(button),
@@ -4200,6 +4496,8 @@
       'copy-command': button => copyCommand(button),
       'source-refresh': button => startSourceRefresh(button),
       'ask-cancel-queued': button => cancelQueuedAsk(button),
+      'outreach-queue': button => queueOutreach(button),
+      'outreach-cancel': button => cancelOutreach(button),
     };
 
     document.addEventListener('click', event => {
@@ -4233,11 +4531,13 @@
         if (event.key === 'r' && !$('#detail').open) { event.preventDefault(); refreshData(); return; }
         if (event.key === 'p' && !$('#detail').open) {
           event.preventDefault();
+          selectDashboardTab('planner');
           $('#worklistSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
         if ((event.key === 'j' || event.key === 'k') && !$('#detail').open) {
           event.preventDefault();
+          if (state.activeTab !== 'planner') selectDashboardTab('planner');
           moveAttentionFocus(event.key === 'j' ? 1 : -1);
           return;
         }
@@ -4247,7 +4547,7 @@
       const handle = event.target.closest?.('[data-drag-handle]');
       if (handle && state.arranging) {
         const tile = layoutTileFor(handle);
-        const horizontal = tile?.dataset.layoutGroup !== 'sections';
+        const horizontal = !tile?.dataset.layoutGroup?.endsWith('_sections');
         const back = horizontal ? 'ArrowLeft' : 'ArrowUp';
         const forward = horizontal ? 'ArrowRight' : 'ArrowDown';
         if (tile && [back, forward].includes(event.key)) {
@@ -4270,6 +4570,14 @@
         const index = DETAIL_TABS.indexOf(detailTab.dataset.detailTab);
         const step = event.key === 'ArrowRight' ? 1 : DETAIL_TABS.length - 1;
         selectDetailTab(DETAIL_TABS[(index + step) % DETAIL_TABS.length], true);
+        return;
+      }
+      const dashboardTab = event.target.closest('[data-dashboard-tab]');
+      if (dashboardTab && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        const index = DASHBOARD_TABS.indexOf(dashboardTab.dataset.dashboardTab);
+        const next = DASHBOARD_TABS[(index + (event.key === 'ArrowRight' ? 1 : DASHBOARD_TABS.length - 1)) % DASHBOARD_TABS.length];
+        selectDashboardTab(next, true);
         return;
       }
       const tab = event.target.closest('[data-remediation-tab]');
